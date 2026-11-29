@@ -111,9 +111,15 @@ type subscription struct {
 	dirty map[AttributePath]bool
 	// exchange is the exchange of the latest report.
 	exchange message.ExchangeID
-	wake     chan struct{}
-	done     chan struct{}
-	once     sync.Once
+	// priming holds the chunks of the priming report not sent yet; the
+	// subscriptions' mutex guards it.
+	priming [][]byte
+	// acks takes the status of the StatusResponses to the chunks of a
+	// report.
+	acks chan uint8
+	wake chan struct{}
+	done chan struct{}
+	once sync.Once
 }
 
 type pendingKey struct {
@@ -125,6 +131,9 @@ type subscriptions struct {
 	mutex   sync.Mutex
 	active  map[uint32]*subscription
 	pending map[pendingKey]*subscription
+	// reads holds the chunks of the reports of Reads not sent yet, each
+	// sent when the peer acknowledges the one before (8.4.3.4).
+	reads map[pendingKey][][]byte
 }
 
 func newSubscriptions() *subscriptions {
@@ -132,6 +141,7 @@ func newSubscriptions() *subscriptions {
 		mutex:   sync.Mutex{},
 		active:  map[uint32]*subscription{},
 		pending: map[pendingKey]*subscription{},
+		reads:   map[pendingKey][][]byte{},
 	}
 }
 
@@ -148,8 +158,8 @@ func newSubscriptionID() uint32 {
 
 // serveSubscribe starts a subscription (8.5.1): it answers the
 // SubscribeRequest with a priming report of every subscribed attribute,
-// and finishes with a SubscribeResponse once the peer acknowledges the
-// report with a StatusResponse.
+// in chunks the peer acknowledges one by one with a StatusResponse, and
+// finishes with a SubscribeResponse once the peer acknowledges the last.
 func (s *Server) serveSubscribe(sess SecureSession, exchange message.ExchangeID, body []byte) error {
 	req, err := decodeSubscribeRequest(body)
 	if err != nil {
@@ -173,40 +183,73 @@ func (s *Server) serveSubscribe(sess SecureSession, exchange message.ExchangeID,
 		mutex:          sync.Mutex{},
 		dirty:          map[AttributePath]bool{},
 		exchange:       exchange,
+		priming:        nil,
+		acks:           make(chan uint8, 1),
 		wake:           make(chan struct{}, 1),
 		done:           make(chan struct{}),
 		once:           sync.Once{},
 	}
-	payload, err := encodeReportDataMessage(s.readReports(sess, req.paths, req.fabricFiltered, nil), &sub.id, false)
+	chunks, err := encodeReportData(s.readReports(sess, req.paths, req.fabricFiltered, nil), &sub.id, false)
 	if err != nil {
 		return err
 	}
+	sub.priming = chunks[1:]
 	s.subs.mutex.Lock()
 	s.subs.pending[pendingKey{sess: sess, exchange: exchange}] = sub
 	s.subs.mutex.Unlock()
-	return sendIMResponse(sess, exchange, message.ReportDataMessage, payload)
+	return sendIMResponse(sess, exchange, message.ReportDataMessage, chunks[0])
 }
 
-// serveStatusResponse finishes the subscription whose priming report a
-// StatusResponse acknowledges; any other StatusResponse, such as one for a
-// report of an active subscription, needs nothing.
+// serveStatusResponse answers a StatusResponse acknowledging a chunk of a
+// report (8.4.3.4): with the next chunk of a Read's report or of a
+// priming report, or, after the last chunk of a priming report, with the
+// SubscribeResponse which finishes the subscription. One for a chunk of a
+// report of an active subscription goes to the subscription, which sends
+// the next chunk itself.
 func (s *Server) serveStatusResponse(sess SecureSession, exchange message.ExchangeID, body []byte) error {
 	key := pendingKey{sess: sess, exchange: exchange}
-	s.subs.mutex.Lock()
-	sub, ok := s.subs.pending[key]
-	delete(s.subs.pending, key)
-	s.subs.mutex.Unlock()
-	if !ok {
-		return nil
-	}
 	status, err := parseStatusResponseMessage(body)
 	if err != nil {
+		s.subs.mutex.Lock()
+		delete(s.subs.reads, key)
+		delete(s.subs.pending, key)
+		s.subs.mutex.Unlock()
 		return &decodeError{fmt.Errorf("im: decode StatusResponse: %w", err)}
 	}
+	s.subs.mutex.Lock()
+	if chunks, ok := s.subs.reads[key]; ok {
+		delete(s.subs.reads, key)
+		if status.IMStatus != uint8(StatusSuccess) || len(chunks) == 0 {
+			s.subs.mutex.Unlock()
+			log.Infof("im: a read ended its chunked report: status 0x%02X", status.IMStatus)
+			return nil
+		}
+		if 1 < len(chunks) {
+			s.subs.reads[key] = chunks[1:]
+		}
+		s.subs.mutex.Unlock()
+		return sendIMResponse(sess, exchange, message.ReportDataMessage, chunks[0])
+	}
+	sub, ok := s.subs.pending[key]
+	if !ok {
+		s.subs.mutex.Unlock()
+		s.ackReport(sess, exchange, status.IMStatus)
+		return nil
+	}
 	if status.IMStatus != uint8(StatusSuccess) {
+		delete(s.subs.pending, key)
+		s.subs.mutex.Unlock()
 		log.Infof("im: subscription %d refused its priming report: status 0x%02X", sub.id, status.IMStatus)
 		return nil
 	}
+	if 0 < len(sub.priming) {
+		next := sub.priming[0]
+		sub.priming = sub.priming[1:]
+		s.subs.mutex.Unlock()
+		return sendIMResponse(sess, exchange, message.ReportDataMessage, next)
+	}
+	delete(s.subs.pending, key)
+	s.subs.mutex.Unlock()
 	enc := tlv.NewEncoder()
 	enc.BeginStructure(tlv.NewAnonymousTag())
 	enc.PutUnsigned4(tlv.NewContextTag(0), sub.id)
@@ -226,6 +269,26 @@ func (s *Server) serveStatusResponse(sess SecureSession, exchange message.Exchan
 	}
 	go sub.run()
 	return nil
+}
+
+// ackReport passes the status of a StatusResponse to the active
+// subscription of sess whose latest report is on exchange, if any.
+func (s *Server) ackReport(sess SecureSession, exchange message.ExchangeID, status uint8) {
+	s.subs.mutex.Lock()
+	defer s.subs.mutex.Unlock()
+	for _, sub := range s.subs.active {
+		sub.mutex.Lock()
+		match := sub.sess == sess && sub.exchange == exchange
+		sub.mutex.Unlock()
+		if !match {
+			continue
+		}
+		select {
+		case sub.acks <- status:
+		default:
+		}
+		return
+	}
 }
 
 // NotifyAttributeChanged tells the server an attribute changed, so the
@@ -256,6 +319,11 @@ func (s *Server) EndSession(sess SecureSession) {
 	for key := range s.subs.pending {
 		if key.sess == sess {
 			delete(s.subs.pending, key)
+		}
+	}
+	for key := range s.subs.reads {
+		if key.sess == sess {
+			delete(s.subs.reads, key)
 		}
 	}
 }
@@ -306,6 +374,9 @@ func (sub *subscription) run() {
 		sub.dirty = map[AttributePath]bool{}
 		sub.mutex.Unlock()
 		if err := sub.report(dirty); err != nil {
+			if errors.Is(err, errSubscriptionEnded) {
+				return
+			}
 			log.Warnf("im: subscription %d: %v", sub.id, err)
 			sub.server.endSubscription(sub.id)
 			return
@@ -321,13 +392,15 @@ func (sub *subscription) run() {
 	}
 }
 
-// report sends a ReportData of the changed attributes on a new exchange.
+// report sends a ReportData of the changed attributes on a new exchange,
+// in chunks when they do not fit one message: it sends a chunk after the
+// peer acknowledges the one before with a StatusResponse (8.4.3.4).
 func (sub *subscription) report(dirty map[AttributePath]bool) error {
 	var reports []attributeReport
 	if 0 < len(dirty) {
 		reports = sub.server.readReports(sub.sess, sub.paths, sub.fabricFiltered, func(ap AttributePath) bool { return dirty[ap] })
 	}
-	payload, err := encodeReportDataMessage(reports, &sub.id, false)
+	chunks, err := encodeReportData(reports, &sub.id, false)
 	if err != nil {
 		return err
 	}
@@ -335,7 +408,30 @@ func (sub *subscription) report(dirty map[AttributePath]bool) error {
 	sub.mutex.Lock()
 	sub.exchange = exchange
 	sub.mutex.Unlock()
-	return transmitOnExchange(sub.sess, message.ReportDataMessage, exchange, payload)
+	for i, chunk := range chunks {
+		// An acknowledgement left from an earlier report is not this one's.
+		select {
+		case <-sub.acks:
+		default:
+		}
+		if err := transmitOnExchange(sub.sess, message.ReportDataMessage, exchange, chunk); err != nil {
+			return err
+		}
+		if i == len(chunks)-1 {
+			break
+		}
+		select {
+		case <-sub.done:
+			return errSubscriptionEnded
+		case status := <-sub.acks:
+			if status != uint8(StatusSuccess) {
+				return fmt.Errorf("the peer refused a chunk of a report: status 0x%02X", status)
+			}
+		case <-time.After(chunkAckTimeout):
+			return errors.New("no StatusResponse to a chunk of a report")
+		}
+	}
+	return nil
 }
 
 // Undelivered tells the server the peer of sess did not acknowledge a
@@ -350,12 +446,14 @@ func (s *Server) Undelivered(sess SecureSession, hdr message.ProtocolHeader) {
 	s.subs.mutex.Lock()
 	defer s.subs.mutex.Unlock()
 	if !hdr.IsInitiator() {
-		// A priming report, on the peer's exchange.
+		// A priming report or the report of a Read, on the peer's
+		// exchange.
 		key := pendingKey{sess: sess, exchange: hdr.ExchangeID()}
 		if sub, ok := s.subs.pending[key]; ok {
 			log.Infof("im: subscription %d: the priming report was not delivered", sub.id)
 			delete(s.subs.pending, key)
 		}
+		delete(s.subs.reads, key)
 		return
 	}
 	for id, sub := range s.subs.active {

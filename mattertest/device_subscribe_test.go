@@ -170,4 +170,37 @@ func TestSubscribeToDevice(t *testing.T) {
 	if err != nil || v {
 		t.Fatalf("onoff.OnOff() after the connect deadline = %v, %v; want false", v, err)
 	}
+
+	// A subscription to every attribute of the node, as a hub makes: its
+	// priming report does not fit one message, so it comes in chunks.
+	all := make(chan *im.Report, 8)
+	wildcard, err := subscriber.Subscribe(context.Background(),
+		[]im.AttributeRequestPath{{Endpoint: nil, Cluster: nil, Attribute: nil}},
+		func(r *im.Report) { all <- r },
+		im.WithMaxInterval(30*time.Second), im.WithKeepSubscriptions(true))
+	if err != nil {
+		t.Fatalf("Subscribe() to every attribute error = %v", err)
+	}
+	defer wildcard.Close()
+	select {
+	case r := <-all:
+		endpoints := map[im.EndpointID]bool{}
+		for _, a := range r.Attributes {
+			endpoints[a.Path.Endpoint] = true
+		}
+		if !r.Priming || len(r.Attributes) < 50 || !endpoints[0] || !endpoints[1] {
+			t.Fatalf("the priming report of every attribute has %d attributes of endpoints %v", len(r.Attributes), endpoints)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no priming report of every attribute")
+	}
+	light.Set(true)
+	select {
+	case r := <-all:
+		if len(r.Attributes) == 0 || r.Attributes[0].Path.Attribute != onoff.OnOffAttributeID {
+			t.Fatalf("the report of every attribute after the device switched on has %+v", r.Attributes)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no report of every attribute after the device switched on")
+	}
 }
