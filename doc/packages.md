@@ -18,7 +18,7 @@ From v1.0.0, the API of these packages follows [semantic versioning](https://sem
 | `protocol/im` | As a client uses it: paths and identifiers, reads, writes and invokes, subscriptions, events, `WithContext` |
 | `ble`, `mdns` | As they are given to the commissioner |
 
-The other packages, such as `protocol/case`, `protocol/pase`, `protocol/mrp`, `protocol/session`, `protocol/group`, `encoding/message`, `ble/btp` and `crypto`, are the parts the commissioner is built of: they are public so that they can be tested and reused, and they may change in a minor version. `device` and `device/cluster`, the device side, are experimental until v1.1.0.
+The other packages, such as `protocol/case`, `protocol/pase`, `protocol/mrp`, `protocol/session`, `protocol/group`, `encoding/message`, `ble/btp` and `crypto`, are the parts the commissioner is built of: they are public so that they can be tested and reused, and they may change in a minor version. `device` and `device/cluster`, the device side, and `datamodel/conformance`, are experimental until v1.1.0.
 
 ## Packages
 
