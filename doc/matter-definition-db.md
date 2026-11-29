@@ -110,6 +110,46 @@ value. `Schema.Timed` says that the command needs a timed invoke; conformance an
 access privileges are not evaluated, and a command which encodes may still be
 absent from a node's AcceptedCommandList.
 
+## Conformance
+
+[`matter/datamodel/conformance`](../matter/datamodel/conformance) evaluates the
+conformance the XML writes (Matter Core 7.3) for a cluster instance, given the
+features of its FeatureMap, the elements it has and, where a conformance compares
+them, the values of its attributes:
+
+```go
+onOff, _ := catalog.Cluster(0x0006)
+problems, err := conformance.Check(onOff, conformance.Instance{
+    FeatureMap: 0x01, // Lighting
+    Attributes: map[uint32]bool{0x0000: true, 0x4000: true, 0x4001: true, 0x4002: true, 0x4003: true},
+    Commands:   map[uint32]bool{0x00: true, 0x01: true, 0x02: true, 0x40: true, 0x41: true, 0x42: true},
+})
+// problems: a mandatory element missing, a disallowed one present, a choice
+// of optional elements not made, a FeatureMap bit the cluster does not define.
+```
+
+- `Evaluate` returns the conformance of one feature, attribute, command or event:
+  Mandatory, Optional (with its choice group), Provisional, Deprecated,
+  Disallowed, Described (prose, not evaluated) or Undetermined (it compares an
+  attribute value the instance does not give). It reads mandatoryConform,
+  optionalConform, provisionalConform, deprecateConform, disallowConform,
+  describedConform and otherwiseConform, over feature, attribute, command, event
+  and condition terms, and, or, not, and comparisons with literals, attribute
+  values and the cluster revision. A definition without a conformance is
+  optional when marked `optional="true"`, mandatory otherwise. An expression which
+  does not hold makes the element disallowed (7.3.1).
+- `Features` and `Events` list what a cluster defines; `Check` checks an instance.
+- `Requirements` returns what a device type requires of each cluster it includes:
+  server or client, required or not, the elements it requires, and the conformance
+  it gives the cluster's features (such as On/Off and Lighting for the Level Control
+  of a Dimmable Light, which `FeatureConformance` evaluates). The SDK 1.6.1 still
+  requires a few elements by names of earlier revisions (Descriptor's
+  DEVICE_TYPE_LIST for DEVICE_LIST, Identify's IdentifyQuery, older Scenes
+  attributes); they are kept in `Unresolved`, not checked.
+
+Every element of the 157 clusters and the requirements of the 98 device types
+evaluate without an error.
+
 ## Deterministic generation and verification
 
 ```sh
@@ -147,9 +187,7 @@ This PR intentionally stops at a reusable metadata API. Later work should:
    explicit confirmations. Reuse Node Read/Write/Invoke and TimedInvoke; add a
    checked TimedWrite path where required. Distinguish ACK from fresh readback.
 
-Additional clusters and complete license/input coverage, conformance evaluation,
-fully resolved cross-cluster types/device requirements, unit presentation and TUI
-forms remain follow-up work. Door Lock schema presence does not add lock/unlock or
+Unit presentation and TUI forms remain follow-up work. Door Lock schema presence does not add lock/unlock or
 credential-management actions to matterctl.
 
 ## Swift consumer contract (schemaVersion 1)
