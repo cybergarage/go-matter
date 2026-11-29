@@ -15,6 +15,7 @@
 package cluster
 
 import (
+	"errors"
 	"maps"
 	"slices"
 	"sync"
@@ -43,8 +44,6 @@ const (
 	// ScenesFeatureSceneNames is the SceneNames feature (SN): scenes
 	// keep the names AddScene gives them.
 	ScenesFeatureSceneNames uint32 = 0x01
-
-	scenesClusterRevision = 1
 
 	// sceneTableSize is how many scenes the endpoint holds, and
 	// scenesPerFabric how many of them one fabric may use, so that
@@ -90,9 +89,6 @@ type sceneInvalidating interface {
 // it on, for fabric-scoped clusters; *device.Endpoint is one.
 type FabricEndpoint interface {
 	Endpoint
-	HandleAttributeRead(cluster im.ClusterID, attribute im.AttributeID, h im.AttributeReadHandler, opts ...im.HandlerOption)
-	AccessingFabric(sess im.SecureSession) uint8
-	HandleFabricRemoved(h func(fabricIndex uint8))
 }
 
 type sceneKey struct {
@@ -187,7 +183,12 @@ func (c *Scenes) invalidate() {
 }
 
 // Register serves the cluster on ep.
-func (c *Scenes) Register(ep FabricEndpoint) {
+func (c *Scenes) Register(ep FabricEndpoint) error {
+	// The SDK 1.6.1 marks Scenes Management provisional.
+	dc, err := ep.AddCluster("Scenes Management", device.WithFeatures("SceneNames"), device.WithProvisional())
+	if err != nil {
+		return err
+	}
 	c.mutex.Lock()
 	c.endpoint = ep
 	if storage, ok := ep.(SceneStorage); ok {
@@ -196,29 +197,24 @@ func (c *Scenes) Register(ep FabricEndpoint) {
 	c.loadLocked()
 	c.mutex.Unlock()
 
-	ep.HandleAttribute(ScenesManagementClusterID, SceneTableSizeAttributeID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
-		enc.PutUnsigned2(tag, sceneTableSize)
-		return im.StatusSuccess
-	})
+	if err := dc.Set("SceneTableSize", sceneTableSize); err != nil {
+		return err
+	}
+	// FabricSceneInfo depends on the fabric reading it (1.4.9.3).
 	ep.HandleAttributeRead(ScenesManagementClusterID, FabricSceneInfoAttributeID, c.readFabricSceneInfo)
-	ep.HandleAttribute(ScenesManagementClusterID, featureMapAttributeID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
-		enc.PutUnsigned4(tag, ScenesFeatureSceneNames)
-		return im.StatusSuccess
-	})
-	ep.HandleAttribute(ScenesManagementClusterID, clusterRevisionAttributeID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
-		enc.PutUnsigned2(tag, scenesClusterRevision)
-		return im.StatusSuccess
-	})
-
-	manage := im.WithPrivilege(im.PrivilegeManage)
-	ep.HandleCommand(ScenesManagementClusterID, AddSceneCommandID, c.addScene, manage, im.WithResponseCommand(AddSceneCommandID))
-	ep.HandleCommand(ScenesManagementClusterID, ViewSceneCommandID, c.viewScene, im.WithResponseCommand(ViewSceneCommandID))
-	ep.HandleCommand(ScenesManagementClusterID, RemoveSceneCommandID, c.removeScene, manage, im.WithResponseCommand(RemoveSceneCommandID))
-	ep.HandleCommand(ScenesManagementClusterID, RemoveAllScenesCommandID, c.removeAllScenes, manage, im.WithResponseCommand(RemoveAllScenesCommandID))
-	ep.HandleCommand(ScenesManagementClusterID, StoreSceneCommandID, c.storeScene, manage, im.WithResponseCommand(StoreSceneCommandID))
-	ep.HandleCommand(ScenesManagementClusterID, RecallSceneCommandID, c.recallScene)
-	ep.HandleCommand(ScenesManagementClusterID, GetSceneMembershipCommandID, c.getSceneMembership, im.WithResponseCommand(GetSceneMembershipCommandID))
 	ep.HandleFabricRemoved(c.removeFabric)
+	// The Scenes Management commands answer a field out of its
+	// constraints with the status of their response (1.4.10).
+	lax := device.WithoutConstraintCheck()
+	return errors.Join(
+		dc.HandleCommand("AddScene", raw(c.addScene), lax),
+		dc.HandleCommand("ViewScene", raw(c.viewScene), lax),
+		dc.HandleCommand("RemoveScene", raw(c.removeScene), lax),
+		dc.HandleCommand("RemoveAllScenes", raw(c.removeAllScenes), lax),
+		dc.HandleCommand("StoreScene", raw(c.storeScene), lax),
+		dc.HandleCommand("RecallScene", raw(c.recallScene), lax),
+		dc.HandleCommand("GetSceneMembership", raw(c.getSceneMembership), lax),
+	)
 }
 
 // removeFabric removes the scenes of a removed fabric.

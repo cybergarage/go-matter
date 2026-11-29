@@ -44,13 +44,21 @@ func (d *chipToolDevice) addOnOffLight(t *testing.T) *cluster.OnOff {
 		t.Fatal(err)
 	}
 	identify := cluster.NewIdentify(cluster.IdentifyTypeLightOutput)
-	identify.Register(ep)
+	if err := identify.Register(ep); err != nil {
+		t.Fatal(err)
+	}
 	light := cluster.NewOnOff()
-	light.Register(ep)
+	if err := light.Register(ep); err != nil {
+		t.Fatal(err)
+	}
 	scenes := cluster.NewScenes()
 	scenes.AddSceneHandler(cluster.OnOffClusterID, light)
-	scenes.Register(ep)
-	cluster.NewGroups(cluster.WithGroupsIdentify(identify), cluster.WithGroupsRemovedHandler(scenes.RemoveGroups)).Register(ep)
+	if err := scenes.Register(ep); err != nil {
+		t.Fatal(err)
+	}
+	if err := cluster.NewGroups(cluster.WithGroupsIdentify(identify), cluster.WithGroupsRemovedHandler(scenes.RemoveGroups)).Register(ep); err != nil {
+		t.Fatal(err)
+	}
 	return light
 }
 
@@ -234,10 +242,12 @@ func TestChipToolRecallsSceneAfterRestart(t *testing.T) {
 		t.Fatalf("chip-tool scenesmanagement store-scene: %v", err)
 	}
 
+	// OnOff is nonvolatile: the light, off before the restart, starts off.
+	light.Set(false)
 	d.restart(t)
 	light = d.addOnOffLight(t)
 	if light.On() {
-		t.Fatal("the light starts on after the restart")
+		t.Fatal("the light, off before the restart, starts on")
 	}
 	if _, err := chipTool.run(t, "scenesmanagement", "recall-scene", "0", "1", node, ep); err != nil {
 		t.Fatalf("chip-tool scenesmanagement recall-scene after the restart: %v", err)

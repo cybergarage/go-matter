@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/cybergarage/go-matter/matter/datamodel"
 	"github.com/cybergarage/go-matter/matter/protocol/im"
 	"github.com/cybergarage/go-matter/matter/store"
 )
@@ -285,4 +286,33 @@ func (ep *Endpoint) SaveScenes(fabricIndex uint8, scenes []store.SceneRecord) er
 		recs = append(recs, rec)
 	}
 	return w.SaveScenes(fabricIndex, recs)
+}
+
+// HandleEvent declares that a cluster of the endpoint emits an event.
+func (ep *Endpoint) HandleEvent(cluster im.ClusterID, event im.EventID, opts ...im.HandlerOption) {
+	ep.server.HandleEvent(ep.id, cluster, event, opts...)
+}
+
+// EmitEvent emits an event of a cluster of the endpoint, which HandleEvent
+// declared, and returns its event number.
+func (ep *Endpoint) EmitEvent(cluster im.ClusterID, event im.EventID, priority im.EventPriority, data im.EventWriter, opts ...im.EventOption) (uint64, error) {
+	return ep.server.EmitEvent(im.EventPath{Endpoint: ep.id, Cluster: cluster, Event: event}, priority, data, opts...)
+}
+
+// AcceptedCommands returns the commands registered for a cluster of the
+// endpoint.
+func (ep *Endpoint) AcceptedCommands(cluster im.ClusterID) []im.CommandID {
+	return ep.server.AcceptedCommands(ep.id, cluster)
+}
+
+// Catalog returns the data model catalog of the device.
+func (ep *Endpoint) Catalog() (*datamodel.Catalog, error) {
+	return ep.device.Catalog()
+}
+
+// AttributeStore returns the device's store of nonvolatile attributes, if
+// its DeviceStore is one.
+func (ep *Endpoint) AttributeStore() (store.AttributeStore, bool) {
+	s, ok := ep.device.store.(store.AttributeStore)
+	return s, ok
 }

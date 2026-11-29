@@ -15,6 +15,7 @@
 package cluster
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/cybergarage/go-matter/matter/device"
@@ -39,8 +40,6 @@ const (
 	GroupsFeatureGroupNames uint32 = 0x01
 	// nameSupportGroupNames is the NameSupport bit of group names.
 	nameSupportGroupNames = 0x80
-
-	groupsClusterRevision = 4
 )
 
 // GroupEndpoint is an endpoint which can join the groups of a fabric that
@@ -92,28 +91,33 @@ func NewGroups(opts ...GroupsOption) *Groups {
 }
 
 // Register serves the cluster on ep.
-func (c *Groups) Register(ep GroupEndpoint) {
+func (c *Groups) Register(ep GroupEndpoint) error {
 	c.endpoint = ep
-	ep.HandleAttribute(GroupsClusterID, NameSupportAttributeID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
-		enc.PutUnsigned1(tag, nameSupportGroupNames)
-		return im.StatusSuccess
-	})
-	ep.HandleAttribute(GroupsClusterID, featureMapAttributeID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
-		enc.PutUnsigned4(tag, GroupsFeatureGroupNames)
-		return im.StatusSuccess
-	})
-	ep.HandleAttribute(GroupsClusterID, clusterRevisionAttributeID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
-		enc.PutUnsigned2(tag, groupsClusterRevision)
-		return im.StatusSuccess
-	})
+	dc, err := ep.AddCluster("Groups", device.WithFeatures("GroupNames"))
+	if err != nil {
+		return err
+	}
+	if err := dc.Set("NameSupport", nameSupportGroupNames); err != nil {
+		return err
+	}
+	// The Groups commands answer a field out of its constraints with the
+	// status of their response (1.3.7).
+	lax := device.WithoutConstraintCheck()
+	return errors.Join(
+		dc.HandleCommand("AddGroup", raw(c.addGroup), lax),
+		dc.HandleCommand("ViewGroup", raw(c.viewGroup), lax),
+		dc.HandleCommand("GetGroupMembership", raw(c.getGroupMembership), lax),
+		dc.HandleCommand("RemoveGroup", raw(c.removeGroup), lax),
+		dc.HandleCommand("RemoveAllGroups", raw(c.removeAllGroups), lax),
+		dc.HandleCommand("AddGroupIfIdentifying", raw(c.addGroupIfIdentifying), lax),
+	)
+}
 
-	manage := im.WithPrivilege(im.PrivilegeManage)
-	ep.HandleCommand(GroupsClusterID, AddGroupCommandID, c.addGroup, manage, im.WithResponseCommand(AddGroupCommandID))
-	ep.HandleCommand(GroupsClusterID, ViewGroupCommandID, c.viewGroup, im.WithResponseCommand(ViewGroupCommandID))
-	ep.HandleCommand(GroupsClusterID, GetGroupMembershipCommandID, c.getGroupMembership, im.WithResponseCommand(GetGroupMembershipCommandID))
-	ep.HandleCommand(GroupsClusterID, RemoveGroupCommandID, c.removeGroup, manage, im.WithResponseCommand(RemoveGroupCommandID))
-	ep.HandleCommand(GroupsClusterID, RemoveAllGroupsCommandID, c.removeAllGroups, manage)
-	ep.HandleCommand(GroupsClusterID, AddGroupIfIdentifyingCommandID, c.addGroupIfIdentifying, manage)
+// raw adapts a handler of the command as it arrived to a device.Cluster.
+func raw(h im.CommandHandler) device.ClusterCommandHandler {
+	return func(req *device.CommandRequest) im.CommandResult {
+		return h(req.CommandRequest)
+	}
 }
 
 // groupID returns the GroupID field of a command, CONSTRAINT_ERROR for

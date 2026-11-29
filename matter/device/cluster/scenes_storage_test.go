@@ -62,13 +62,18 @@ func (s *sceneStore) stored(fabric uint8) []store.SceneRecord {
 
 // startLight serves an On/Off light with scenes on an endpoint which
 // keeps its scenes in st, as a device does from boot.
-func startLight(st *sceneStore) (*storingEndpoint, *OnOff, *Scenes) {
+func startLight(t *testing.T, st *sceneStore) (*storingEndpoint, *OnOff, *Scenes) {
+	t.Helper()
 	ep := &storingEndpoint{fakeEndpoint: newFakeEndpoint(), store: st}
 	light := NewOnOff()
-	light.Register(ep)
+	if err := light.Register(ep); err != nil {
+		t.Fatal(err)
+	}
 	scenes := NewScenes()
 	scenes.AddSceneHandler(OnOffClusterID, light)
-	scenes.Register(ep)
+	if err := scenes.Register(ep); err != nil {
+		t.Fatal(err)
+	}
 	return ep, light, scenes
 }
 
@@ -78,7 +83,7 @@ func startLight(st *sceneStore) (*storingEndpoint, *OnOff, *Scenes) {
 // is current after the restart.
 func TestScenesPersist(t *testing.T) {
 	st := &sceneStore{mutex: sync.Mutex{}, scenes: map[uint8][]store.SceneRecord{}}
-	ep, light, _ := startLight(st)
+	ep, light, _ := startLight(t, st)
 	if s := responseStatus(t, ep.invokeWith(t, ScenesManagementClusterID, AddSceneCommandID, putAddScene(0, 1, "Evening", 1))); s != im.StatusSuccess {
 		t.Fatalf("AddScene: status %#x", uint8(s))
 	}
@@ -95,7 +100,7 @@ func TestScenesPersist(t *testing.T) {
 	}
 
 	// The light restarts.
-	ep, light, scenes := startLight(st)
+	ep, light, scenes := startLight(t, st)
 	view := responseFields(t, ep.invoke(t, ScenesManagementClusterID, ViewSceneCommandID, map[uint8]uint64{0: 0, 1: 1}))
 	if unsignedOf(view[0]) != uint64(im.StatusSuccess) || unsignedOf(view[3]) != 1000 {
 		t.Fatalf("ViewScene after the restart = %v", view)

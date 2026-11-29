@@ -15,14 +15,14 @@
 package cluster
 
 import (
-	"github.com/cybergarage/go-matter/matter/protocol/im"
+	"github.com/cybergarage/go-matter/matter/device"
 )
 
 // Endpoint is where a cluster server registers its attributes and
-// commands; *device.Endpoint is one.
+// commands; *device.Endpoint is one. A cluster server builds on the
+// device.Cluster AddCluster adds, which checks what the peers send
+// against the catalog.
 type Endpoint interface {
-	HandleAttribute(cluster im.ClusterID, attribute im.AttributeID, r im.AttributeReader, opts ...im.HandlerOption)
-	HandleAttributeWrite(cluster im.ClusterID, attribute im.AttributeID, h im.AttributeWriteHandler, opts ...im.HandlerOption)
-	HandleCommand(cluster im.ClusterID, command im.CommandID, h im.CommandHandler, opts ...im.HandlerOption)
-	NotifyAttributeChanged(cluster im.ClusterID, attribute im.AttributeID)
+	device.ClusterHost
+	AddCluster(name string, opts ...device.ClusterOption) (*device.Cluster, error)
 }

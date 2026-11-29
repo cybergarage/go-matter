@@ -62,9 +62,13 @@ func newTestLight(t *testing.T, st store.DeviceStore, discriminator uint16) (*de
 	if err != nil {
 		t.Fatal(err)
 	}
-	cluster.NewIdentify(cluster.IdentifyTypeLightOutput).Register(ep)
+	if err := cluster.NewIdentify(cluster.IdentifyTypeLightOutput).Register(ep); err != nil {
+		t.Fatal(err)
+	}
 	light := cluster.NewOnOff()
-	light.Register(ep)
+	if err := light.Register(ep); err != nil {
+		t.Fatal(err)
+	}
 	return dev, light
 }
 
@@ -205,14 +209,21 @@ func TestConnectResumesTheSession(t *testing.T) {
 		t.Fatalf("restart the device: %v", err)
 	}
 	defer restarted.Stop()
-	next("priming")
+	priming := next("priming")
 	if r.Resumed() {
 		t.Error("the node resumed a session the restarted device cannot know")
 	}
-	light.Set(true)
+	// OnOff is nonvolatile: the light which was on before comes back on.
+	if v, ok := onOffIn(priming); ok && !v {
+		t.Error("the restarted light reports OnOff off; it was on before the restart")
+	}
+	if !light.On() {
+		t.Error("the restarted light is off; it was on before the restart")
+	}
+	light.Set(false)
 	for {
 		report := next("change")
-		if v, ok := onOffIn(report); ok && v {
+		if v, ok := onOffIn(report); ok && !v {
 			break
 		}
 	}

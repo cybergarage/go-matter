@@ -15,10 +15,11 @@
 package cluster
 
 import (
+	"errors"
 	"sync"
 	"time"
 
-	"github.com/cybergarage/go-matter/matter/encoding/tlv"
+	"github.com/cybergarage/go-matter/matter/device"
 	"github.com/cybergarage/go-matter/matter/protocol/im"
 )
 
@@ -31,8 +32,6 @@ const (
 
 	IdentifyCommandID      im.CommandID = 0x00
 	TriggerEffectCommandID im.CommandID = 0x40
-
-	identifyClusterRevision = 5
 )
 
 // IdentifyType is how an endpoint identifies itself (1.2.5.1).
@@ -53,7 +52,7 @@ const (
 // and stops, and which effect TriggerEffect asks for.
 type Identify struct {
 	mutex        sync.Mutex
-	endpoint     Endpoint
+	cluster      *device.Cluster
 	identifyType IdentifyType
 	until        time.Time
 	identifying  bool
@@ -86,7 +85,7 @@ func WithEffectHandler(h func(effect, variant uint8)) IdentifyOption {
 func NewIdentify(identifyType IdentifyType, opts ...IdentifyOption) *Identify {
 	c := &Identify{
 		mutex:        sync.Mutex{},
-		endpoint:     nil,
+		cluster:      nil,
 		identifyType: identifyType,
 		until:        time.Time{},
 		identifying:  false,
@@ -102,64 +101,45 @@ func NewIdentify(identifyType IdentifyType, opts ...IdentifyOption) *Identify {
 }
 
 // Register serves the cluster on ep.
-func (c *Identify) Register(ep Endpoint) {
+func (c *Identify) Register(ep Endpoint) error {
+	dc, err := ep.AddCluster("Identify")
+	if err != nil {
+		return err
+	}
 	c.mutex.Lock()
-	c.endpoint = ep
+	c.cluster = dc
 	c.mutex.Unlock()
-
-	ep.HandleAttribute(IdentifyClusterID, IdentifyTimeAttributeID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
-		enc.PutUnsigned2(tag, c.IdentifyTime())
+	if err := dc.Set("IdentifyType", uint64(c.identifyType)); err != nil {
+		return err
+	}
+	if err := dc.Compute("IdentifyTime", func() any { return uint64(c.IdentifyTime()) }); err != nil {
+		return err
+	}
+	if err := dc.HandleWrite("IdentifyTime", func(_ *im.AttributeWriteRequest, v any) im.Status {
+		n, _ := v.(uint64)
+		c.start(uint16(n)) //nolint:gosec // checked against int16u
 		return im.StatusSuccess
-	})
-	ep.HandleAttributeWrite(IdentifyClusterID, IdentifyTimeAttributeID, func(req *im.AttributeWriteRequest) im.Status {
-		_, elem, err := req.Decoder()
-		if err != nil {
-			return im.StatusInvalidDataType
-		}
-		v, ok := elem.Unsigned()
-		if !ok {
-			return im.StatusInvalidDataType
-		}
-		if 0xFFFF < v {
-			return im.StatusConstraintError
-		}
-		c.start(uint16(v))
-		return im.StatusSuccess
-	})
-	ep.HandleAttribute(IdentifyClusterID, IdentifyTypeAttributeID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
-		enc.PutUnsigned1(tag, uint8(c.identifyType))
-		return im.StatusSuccess
-	})
-	ep.HandleAttribute(IdentifyClusterID, featureMapAttributeID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
-		enc.PutUnsigned4(tag, 0)
-		return im.StatusSuccess
-	})
-	ep.HandleAttribute(IdentifyClusterID, clusterRevisionAttributeID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
-		enc.PutUnsigned2(tag, identifyClusterRevision)
-		return im.StatusSuccess
-	})
-	ep.HandleCommand(IdentifyClusterID, IdentifyCommandID, func(req *im.CommandRequest) im.CommandResult {
-		v, ok := unsignedField(req, 0)
-		if !ok || 0xFFFF < v {
-			return im.CommandStatus(im.StatusInvalidCommand)
-		}
-		c.start(uint16(v))
-		return im.CommandStatus(im.StatusSuccess)
-	})
-	ep.HandleCommand(IdentifyClusterID, TriggerEffectCommandID, func(req *im.CommandRequest) im.CommandResult {
-		effect, ok1 := unsignedField(req, 0)
-		variant, ok2 := unsignedField(req, 1)
-		if !ok1 || !ok2 || 0xFF < effect || 0xFF < variant {
-			return im.CommandStatus(im.StatusInvalidCommand)
-		}
-		c.mutex.Lock()
-		h := c.onEffect
-		c.mutex.Unlock()
-		if h != nil {
-			h(uint8(effect), uint8(variant))
-		}
-		return im.CommandStatus(im.StatusSuccess)
-	})
+	}); err != nil {
+		return err
+	}
+	return errors.Join(
+		dc.HandleCommand("Identify", func(req *device.CommandRequest) im.CommandResult {
+			n, _ := req.Fields["IdentifyTime"].(uint64)
+			c.start(uint16(n)) //nolint:gosec // checked against int16u
+			return im.CommandStatus(im.StatusSuccess)
+		}),
+		dc.HandleCommand("TriggerEffect", func(req *device.CommandRequest) im.CommandResult {
+			effect, _ := req.Fields["EffectIdentifier"].(uint64)
+			variant, _ := req.Fields["EffectVariant"].(uint64)
+			c.mutex.Lock()
+			h := c.onEffect
+			c.mutex.Unlock()
+			if h != nil {
+				h(uint8(effect), uint8(variant)) //nolint:gosec // checked against their enum8
+			}
+			return im.CommandStatus(im.StatusSuccess)
+		}),
+	)
 }
 
 // IdentifyTime returns the seconds left of identification.
@@ -207,11 +187,11 @@ func (c *Identify) startLocked(seconds uint16) {
 		c.until = time.Time{}
 	}
 	c.identifying = identifying
-	ep := c.endpoint
+	dc := c.cluster
 	h := c.onIdentify
 	c.mutex.Unlock()
-	if ep != nil {
-		ep.NotifyAttributeChanged(IdentifyClusterID, IdentifyTimeAttributeID)
+	if dc != nil {
+		_ = dc.Changed("IdentifyTime")
 	}
 	if h != nil && identifying != wasIdentifying {
 		h(identifying)

@@ -110,10 +110,14 @@ func unsignedOf(e tlv.Element) uint64 {
 func TestScenes(t *testing.T) {
 	ep := newFakeEndpoint()
 	light := NewOnOff()
-	light.Register(ep)
+	if err := light.Register(ep); err != nil {
+		t.Fatal(err)
+	}
 	scenes := NewScenes()
 	scenes.AddSceneHandler(OnOffClusterID, light)
-	scenes.Register(ep)
+	if err := scenes.Register(ep); err != nil {
+		t.Fatal(err)
+	}
 
 	// AddScene keeps the extensions of the endpoint's clusters only.
 	if s := responseStatus(t, ep.invokeWith(t, ScenesManagementClusterID, AddSceneCommandID, putAddScene(0, 1, "Evening", 1))); s != im.StatusSuccess {
