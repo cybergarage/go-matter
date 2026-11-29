@@ -69,12 +69,10 @@ func TestEveryRequestCommandOfTheCatalogHasASchema(t *testing.T) {
 					t.Errorf("%s %s: fields are not in ID order", cluster.Name, cmd.Name)
 				}
 				if f.Kind == KindUnsupported {
-					// Lists and structures are the only fields left out;
-					// another reason means a new kind of field needs a look.
-					if f.Unsupported != unsupportedList && f.Unsupported != unsupportedStruct {
-						unsupported++
-						t.Errorf("%s %s %s: unsupported: %q", cluster.Name, cmd.Name, f.Name, f.Unsupported)
-					}
+					// Every field is supported; one which is not means a
+					// new kind of field needs a look.
+					unsupported++
+					t.Errorf("%s %s %s: unsupported: %q", cluster.Name, cmd.Name, f.Name, f.Unsupported)
 				}
 			}
 		}
@@ -83,7 +81,7 @@ func TestEveryRequestCommandOfTheCatalogHasASchema(t *testing.T) {
 		t.Fatal("no request commands found")
 	}
 	if 0 < unsupported {
-		t.Fatalf("%d of %d fields are unsupported for another reason than a list or a structure", unsupported, fields)
+		t.Fatalf("%d of %d fields are unsupported", unsupported, fields)
 	}
 }
 
@@ -280,7 +278,7 @@ func TestSignedBoolAndUnsupportedFields(t *testing.T) {
 		t.Fatalf("out of the signed range: %v", err)
 	}
 
-	// SetCredential carries a CredentialStruct, which is not encoded here.
+	// SetCredential carries a CredentialStruct.
 	c := catalog(t)
 	lock, _ := c.Cluster(doorLockCluster)
 	for _, cmd := range lock.Commands {
@@ -289,11 +287,30 @@ func TestSignedBoolAndUnsupportedFields(t *testing.T) {
 		}
 		s := schema(t, doorLockCluster, cmd.ID)
 		credential, ok := s.Field("Credential")
-		if !ok || credential.Kind != KindUnsupported {
+		if !ok || credential.Kind != KindStruct || len(credential.Members) != 2 {
 			t.Fatalf("Credential = %+v", credential)
 		}
-		if _, err := s.Encode(map[string]any{"Credential": "x"}); !errors.Is(err, ErrUnsupportedField) && !errors.Is(err, ErrMissingField) {
-			t.Fatalf("structure field: %v", err)
+		values := map[string]any{
+			"OperationType":  "Add",
+			"Credential":     map[string]any{"CredentialType": "PIN", "CredentialIndex": 3},
+			"CredentialData": "31323334",
+			"UserIndex":      nil,
+			"UserStatus":     nil,
+			"UserType":       nil,
+		}
+		fields, err := s.Encode(values)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := decodeFields(t, s, fields)
+		if m, ok := got["Credential"].(map[string]any); !ok || m["CredentialType"] != uint64(1) || m["CredentialIndex"] != uint64(3) {
+			t.Fatalf("decoded Credential = %#v", got["Credential"])
+		}
+		if got["UserIndex"] != nil || string(got["CredentialData"].([]byte)) != "1234" {
+			t.Fatalf("decoded fields = %#v", got)
+		}
+		if _, err := s.Encode(map[string]any{"OperationType": 0, "Credential": "x", "CredentialData": "", "UserIndex": nil, "UserStatus": nil, "UserType": nil}); !errors.Is(err, ErrInvalidValue) {
+			t.Fatalf("a structure field given text: %v", err)
 		}
 		return
 	}
