@@ -20,13 +20,15 @@ work with Google Home and Amazon Alexa and to fix its API.
 | Operational mDNS service (`_matter._tcp`) and CASE responder | Implemented, with CASE session resumption |
 | Commissioning windows (multi-admin) | Implemented (Administrator Commissioning: enhanced and basic windows, RevokeCommissioning) |
 | Access control | Implemented: the ACL is checked on every request (Access Control) |
-| Interaction Model server | Read, Write (with list appends), Invoke, timed interactions, Subscribe, group messages; reports and writes in chunks when they do not fit one message |
+| Interaction Model server | Read, Write (with list appends), Invoke, timed interactions, Subscribe, group messages, events; reports and writes in chunks when they do not fit one message |
 | Root node clusters | Basic Information, Descriptor, General Commissioning, General Diagnostics (with test event triggers), Operational Credentials, Access Control, Administrator Commissioning, Group Key Management |
 | Application clusters | On/Off, Identify, Groups, Scenes Management (`matter/device/cluster`) |
 
 Not implemented yet:
 
-- Events (reads and subscriptions serve attributes only)
+- The mandatory events of the root node (StartUp, ShutDown, Leave, BootReason,
+  AccessControlEntryChanged): the Interaction Model server keeps and reports
+  events, but the device emits none yet
 - Data version filters
 - The Network Commissioning cluster, and clusters other than those above
 - Checking an endpoint against the requirements of its device types
@@ -186,6 +188,30 @@ the write started with; a chunk whose TimedRequest flag differs from the
 first's is answered with TimedRequestMismatch and ends the write; and the
 written attributes are reported to the subscriptions after the last
 chunk, not with a list half written.
+
+## Events
+
+The Interaction Model server keeps the events a node emits and reports
+them to Reads and subscriptions (Matter Core 7.14, 8.4, 8.5):
+
+- `Server.HandleEvent` declares an event, with the privilege reading it
+  needs (View by default); a concrete path which names an event not
+  declared is answered with UnsupportedEvent, UnsupportedCluster or
+  UnsupportedEndpoint.
+- `Server.EmitEvent` numbers the event, timestamps it in milliseconds since
+  the Unix epoch, and keeps it: the latest 64 debug, 128 info and 64
+  critical events. `WithEventFabricIndex` makes it fabric-sensitive,
+  reported only on the sessions of its fabric, which `SetSessionFabric`
+  tells.
+- `Server.SetEventNumbering` sets the first number and a reserver: before
+  the server uses a number at or above what it last reserved, it reserves
+  1000 more, so that a node which persists the reservation numbers its
+  events above it after a restart.
+- A Read and a subscription's priming report carry the events of their
+  event paths from the EventMin of their event filters on, in the order of
+  their numbers, after the attributes, in chunks like them. A subscription
+  then reports each event once, in its next report, at once when its path
+  is urgent.
 
 ## Message reliability
 

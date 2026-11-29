@@ -171,6 +171,7 @@ type Server struct {
 	writes     map[AttributePath]writeEntry
 	access     AccessChecker
 	subs       *subscriptions
+	events     *eventLog
 }
 
 // NewServer returns a Server with nothing registered.
@@ -182,6 +183,7 @@ func NewServer() *Server {
 		writes:     map[AttributePath]writeEntry{},
 		access:     nil,
 		subs:       newSubscriptions(),
+		events:     newEventLog(),
 	}
 }
 
@@ -435,14 +437,18 @@ func (s *Server) attribute(p AttributePath) attributeEntry {
 }
 
 func (s *Server) serveRead(sess SecureSession, exchange message.ExchangeID, body []byte) error {
-	paths, fabricFiltered, err := decodeReadRequest(body)
+	req, err := decodeReadRequest(body)
 	if err != nil {
 		if sendErr := sendStatusResponse(sess, exchange, StatusInvalidAction); sendErr != nil {
 			return sendErr
 		}
 		return &decodeError{fmt.Errorf("im: decode ReadRequest: %w", err)}
 	}
-	chunks, err := encodeReportData(s.readReports(sess, paths, fabricFiltered, nil), nil, true)
+	events, _, err := s.eventReports(sess, req.eventPaths, req.eventMin, true)
+	if err != nil {
+		return err
+	}
+	chunks, err := encodeReportData(s.readReports(sess, req.paths, req.fabricFiltered, nil), events, nil, true)
 	if err != nil {
 		return err
 	}

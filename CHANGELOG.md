@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Device: events.** The Interaction Model server keeps the events a node emits (`Server.EmitEvent`, declared with `HandleEvent`) and reports them: a Read and a subscription's priming report carry the events of their event paths from their EventMin on, and a subscription reports each event once, at once when its path is urgent. Events are numbered from a reservation the node persists (`SetEventNumbering`), timestamped in epoch milliseconds, kept per priority, checked against the access of the reader, and a fabric-sensitive event is reported only to its fabric. The device does not emit the root node's events yet.
+
 ### Fixed
 
 - **Device: reports in chunks.** A device built with `matter/device` sends a report which does not fit one message in chunks (MoreChunkedMessages, acknowledged one by one with a StatusResponse), and a list too large for a chunk emptied and then item by item: a Read, the priming report of a subscription and its later reports. Before, such a report went in one message larger than the IPv6 minimum MTU, which the peer could not decrypt, so a subscription to every attribute of the node, as a hub makes, failed.

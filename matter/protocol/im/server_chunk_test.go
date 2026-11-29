@@ -100,7 +100,7 @@ func TestPackReportChunksSplitsALargeList(t *testing.T) {
 		{path: bigListPath, status: StatusSuccess, read: bigList(&n)},
 		{path: AttributePath{Endpoint: 1, Cluster: 6, Attribute: 0}, status: StatusUnsupportedAccess, read: nil},
 	}
-	payloads, err := encodeReportData(reports, nil, true)
+	payloads, err := encodeReportData(reports, nil, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestPackReportChunksSplitsALargeList(t *testing.T) {
 func TestPackReportChunksKeepsASmallReportInOneChunk(t *testing.T) {
 	var n atomic.Int32
 	n.Store(3)
-	payloads, err := encodeReportData([]attributeReport{{path: bigListPath, status: StatusSuccess, read: bigList(&n)}}, nil, true)
+	payloads, err := encodeReportData([]attributeReport{{path: bigListPath, status: StatusSuccess, read: bigList(&n)}}, nil, nil, true)
 	if err != nil || len(payloads) != 1 {
 		t.Fatalf("encodeReportData() = (%d chunks, %v), want one", len(payloads), err)
 	}
