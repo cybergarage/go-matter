@@ -130,3 +130,14 @@ func (s *Server) Clusters(endpoint EndpointID) []ClusterID {
 	slices.Sort(clusters)
 	return clusters
 }
+
+// AcceptedCommands returns the commands registered for a cluster of an
+// endpoint, as its AcceptedCommandList reports them.
+func (s *Server) AcceptedCommands(endpoint EndpointID, cluster ClusterID) []CommandID {
+	ids := s.globalList(endpoint, cluster, AcceptedCommandListAttributeID)
+	commands := make([]CommandID, len(ids))
+	for i, id := range ids {
+		commands[i] = CommandID(id)
+	}
+	return commands
+}

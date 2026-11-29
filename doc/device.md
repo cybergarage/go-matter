@@ -23,12 +23,13 @@ work with Google Home and Amazon Alexa and to fix its API.
 | Interaction Model server | Read, Write (with list appends), Invoke, timed interactions, Subscribe, group messages, events; reports and writes in chunks when they do not fit one message |
 | Root node clusters | Basic Information, Descriptor, General Commissioning, Network Commissioning (Ethernet), General Diagnostics (with test event triggers), Operational Credentials, Access Control, Administrator Commissioning, Group Key Management: every cluster the Root Node device type requires |
 | Root node events | StartUp, ShutDown and Leave (Basic Information), BootReason (General Diagnostics), AccessControlEntryChanged (Access Control) |
-| Application clusters | On/Off, Identify, Groups, Scenes Management (`matter/device/cluster`) |
+| Application clusters | On/Off, Identify, Groups, Scenes Management (`matter/device/cluster`); every other cluster of the catalog as a dynamic cluster (`Endpoint.AddCluster`): attributes, writes, commands and events checked against its definition |
 
 Not implemented yet:
 
 - Data version filters
-- Clusters other than those above, and Wi-Fi or Thread in Network Commissioning
+- The behaviors of the dynamic clusters (a Level Control transition, say), which the application implements; persisting their attributes; fabric-scoped attributes
+- Wi-Fi or Thread in Network Commissioning
 - Checking an endpoint against the requirements of its device types
 - Commissioning over BLE (not planned)
 
@@ -80,6 +81,56 @@ it established before.
 (`HandleAttribute`, `HandleAttributeWrite`, `HandleCommand`), and reports
 an attribute which changed other than by a write with
 `NotifyAttributeChanged`.
+
+## Dynamic clusters
+
+`Endpoint.AddCluster` adds any cluster of the data model catalog
+([`matter/datamodel`](matter-definition-db.md), the SDK 1.6.1) at run time,
+without generated code: its attributes, commands and events are named as
+the catalog names them, and checked against their definitions.
+
+```go
+lc, err := ep.AddCluster("Level Control", device.WithFeatures("OnOff", "Lighting"))
+err = lc.Require("CurrentLevel", "OnLevel", "MoveToLevel") // misspelt names fail here
+
+err = lc.Set("CurrentLevel", 128) // checked against int8u, 1..254, nullable
+v, err := lc.Get("CurrentLevel")  // uint64(128)
+
+lc.HandleCommand("MoveToLevel", func(req *device.CommandRequest) im.CommandResult {
+    level, _ := req.Field("Level") // decoded and checked: uint64
+    _ = lc.Set("CurrentLevel", level)
+    return im.CommandStatus(im.StatusSuccess)
+})
+
+sw, _ := ep.AddCluster("Switch", device.WithFeatures("MomentarySwitch"))
+number, err := sw.Emit("InitialPress", device.Fields{"NewPosition": 1})
+```
+
+- An attribute is part of the cluster (its AttributeList) once it is set; a
+  writable one is then written by a peer, checked against its type and
+  constraints, the write privilege and timed requirement of the catalog,
+  and against `HandleWrite`, which may refuse it. `Set` reports the change
+  to the subscriptions.
+- A value is given as text or a Go value and returned decoded: a `uint64`
+  for an unsigned integer, an enumeration or a bitmap, an `int64`, a
+  `float64`, a `string`, a `[]byte`, a `[]any` for a list, `Fields` for a
+  structure, `nil` for null.
+- A command's fields are decoded before its handler is called; one without
+  a mandatory field is answered with INVALID_COMMAND, out of its
+  constraints with CONSTRAINT_ERROR, without the timed invoke it needs with
+  NEEDS_TIMED_INTERACTION. `Response` builds a response command.
+  `HandleAnyCommand` takes every command the features allow, for a bridge.
+- The features decide what is allowed (Matter Core 7.3): `MinLevel` of a
+  Level Control with Lighting, or `SwitchLatched` of a momentary switch,
+  are refused with `ErrNotAllowed`; provisional clusters, features and
+  elements need `WithProvisional`. `Problems` tells how the cluster does
+  not conform yet, such as a mandatory attribute without a value.
+- FeatureMap and ClusterRevision come from the catalog; the server computes
+  AttributeList, AcceptedCommandList and GeneratedCommandList, and the
+  Descriptor lists the cluster in ServerList.
+
+The catalog is decoded when the first cluster is added (a few hundred milliseconds);
+`WithCatalog` shares one already decoded.
 
 ## Versions
 
