@@ -14,14 +14,15 @@ is separate from SDK code generation. Individual files, e.g.
 carry CSA internal-use-only and publication/modification/derivative restrictions.
 That tree is **not** an input to this public catalog.
 
-This catalog imports only eleven individually Apache-2.0-marked XML files from the
-SDK ZAP tree and its input manifest. The pinned source is SDK `v1.6.1.0`, commit
-`3bcdd56ba54fb88b2afb4bfef575014671df7aa7`:
-
-- [`zcl.json`](https://github.com/project-chip/connectedhomeip/blob/3bcdd56ba54fb88b2afb4bfef575014671df7aa7/src/app/zap-templates/zcl/zcl.json): official SDK input manifest.
-- `onoff-cluster.xml`, `temperature-measurement-cluster.xml`, `door-lock-cluster.xml`.
-- `descriptor-cluster.xml`, `basic-information-cluster.xml` (individually reviewed for TUI inventory labels).
-- `matter-devices.xml`, `chip-types.xml`, `access-control-definitions.xml`, `global-attributes.xml`.
+This catalog imports the SDK ZAP tree's XML files which its input manifest,
+[`zcl.json`](https://github.com/project-chip/connectedhomeip/blob/3bcdd56ba54fb88b2afb4bfef575014671df7aa7/src/app/zap-templates/zcl/zcl.json),
+lists, each individually Apache-2.0-marked: 155 files, every cluster of the SDK, the
+device types (`matter-devices.xml`), the shared types and the global attributes. The
+pinned source is SDK `v1.6.1.0`, commit `3bcdd56ba54fb88b2afb4bfef575014671df7aa7`.
+Two files the manifest lists are not imported: `clusters-extensions.xml`, which extends
+standard clusters with test-vendor attributes, and `laundry-washer-controls-cluster.xml`,
+which is absent from the tree at this commit (`washer-controls-cluster.xml` defines the
+cluster). The manifest's `excluded` entries record why.
 
 Original licensed snapshots, SHA-256 checksums, paths and source SHA are under
 [`matter/datamodel/internal/upstream`](../matter/datamodel/internal/upstream).
@@ -35,15 +36,15 @@ is not a lossless carrier for the device-type/conformance metadata needed here.
 protocol target remains 1.5. Revision differences must be checked during future
 runtime matching; catalog presence never enables a controller operation.
 
-## Initial coverage and API
+## Coverage and API
 
 The catalog contains exactly:
 
 | Metadata | Coverage |
 | --- | --- |
-| Cluster schemas | On/Off (0x0006, revision 6), Door Lock (0x0101, revision 10), Temperature Measurement (0x0402, revision 4), Descriptor (0x001D, revision 3), Basic Information (0x0028, revision 6), Level Control (0x0008, revision 6), Color Control (0x0300, revision 9) |
-| Application device profiles | 98 SDK entries, including SDK test/vendor entries; references to unloaded clusters remain names and are unresolved |
-| Types | 140 atomic/enum/bitmap/struct definitions across the audited inputs |
+| Cluster schemas | 157 clusters, every cluster of the SDK 1.6.1, including its test and provisional ones (provisional conformance is kept, not evaluated) |
+| Application device profiles | 98 SDK entries, including SDK test/vendor entries; every cluster they include is in the catalog, by `ClusterByName` (case is ignored: the device types write "Wake On LAN" for the cluster "Wake on LAN") |
+| Types | 697 atomic/enum/bitmap/struct definitions across the audited inputs |
 | Global attributes | ClusterRevision, FeatureMap, AttributeList, AcceptedCommandList, GeneratedCommandList |
 
 Atomic SDK type IDs are **not** Matter TLV type codes. Type names, widths, signedness,
@@ -164,5 +165,7 @@ support or permission. The schema is a partial catalog, not a complete Matter DB
 intentional local/global collisions. ConciergeCore consumes a byte-identical
 fixture to verify schema, lookup precedence, command direction and unresolved
 references. Its vendored production JSON must match this generator output exactly.
+The catalog of every SDK cluster is about 17 MB of JSON (3.5 MB with seven clusters),
+which a consumer that vendors it takes as it is.
 Updating the SDK input or JSON contract requires regenerating and reviewing both
 consumers; no Go runtime or transport is needed in Swift.

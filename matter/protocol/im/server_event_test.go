@@ -213,7 +213,7 @@ func TestServerKeepsTheLatestEventsOfEachPriority(t *testing.T) {
 func TestServerReadsEventsInChunks(t *testing.T) {
 	srv := eventTestServer()
 	padding := bytes.Repeat([]byte{0xA5}, 200)
-	var want []uint64
+	want := make([]uint64, 0, 20)
 	for range 20 {
 		want = append(want, emit(t, srv, leaveEvent, EventPriorityInfo, func(enc tlv.Encoder, tag tlv.Tag) error {
 			enc.BeginStructure(tag)

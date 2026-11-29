@@ -162,11 +162,10 @@ func (s *Server) EmitEvent(path EventPath, priority EventPriority, data EventWri
 	}
 	record.number = l.next
 	l.next++
-	buf := append(l.buffers[priority], record)
-	if size := eventBufferSizes[priority]; size < len(buf) {
-		buf = buf[len(buf)-size:]
+	l.buffers[priority] = append(l.buffers[priority], record)
+	if size := eventBufferSizes[priority]; size < len(l.buffers[priority]) {
+		l.buffers[priority] = l.buffers[priority][len(l.buffers[priority])-size:]
 	}
-	l.buffers[priority] = buf
 	l.mutex.Unlock()
 
 	s.subs.mutex.Lock()

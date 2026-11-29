@@ -2,35 +2,169 @@
 
 This catalog derives from individually audited Project CHIP SDK ZAP XML, not the restricted specification XML tree.
 
-Source SDK: v1.6.1.0 / `3bcdd56ba54fb88b2afb4bfef575014671df7aa7`. All imported XML headers declare Apache-2.0. The full upstream [Apache license](internal/upstream/LICENSE) and original file headers are retained. Generated catalog metadata is covered by these notices. Files have been transformed into normalized JSON and Go lookup structures; the original XML snapshots are unchanged.
+Source SDK: v1.6.1.0 / `3bcdd56ba54fb88b2afb4bfef575014671df7aa7`. Every imported XML header declares Apache-2.0; the generator refuses an XML without its own Apache-2.0 notice. The full upstream [Apache license](internal/upstream/LICENSE) and original file headers are retained. Generated catalog metadata is covered by these notices. Files have been transformed into normalized JSON and Go lookup structures; the original XML snapshots are unchanged.
+
+The upstream `zcl.json` manifest and root LICENSE are included with checksums. This audited set does not include a separate upstream NOTICE file. Each input was reviewed for its own Apache-2.0 header; the root repository license is not a substitute for that review.
+
+Not imported, though `zcl.json` lists them (see `excluded` in [manifest.json](internal/upstream/manifest.json)):
+
+- `clusters-extensions.xml`: it extends standard clusters with test-vendor attributes, which would mix into the standard definitions.
+- `laundry-washer-controls-cluster.xml`: absent from the SDK tree at this commit; the cluster is defined in `washer-controls-cluster.xml`.
 
 Copyright notices by input:
 
+- `access-control-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
 - `access-control-definitions.xml`: Copyright (c) 2021 Project CHIP Authors
-
-- `chip-types.xml`: Copyright (c) 2021 Project CHIP Authors
-
-- `door-lock-cluster.xml`: Copyright (c) 2021-2026 Project CHIP Authors
-
-- `global-attributes.xml`: Copyright (c) 2021-2023 Project CHIP Authors
-
-- `matter-devices.xml`: Copyright (c) 2021 Project CHIP Authors
-
-- `onoff-cluster.xml`: Copyright (c) 2023-2025 Project CHIP Authors
-
-- `temperature-measurement-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
-
-
-The upstream `zcl.json` manifest and root LICENSE are included with checksums. This audited subset does not include a separate upstream NOTICE file. Each additional input requires an individual license/provenance review; the root repository license is not a substitute for that review.
-
-Additional audited SDK ZAP inputs for TUI inventory display:
-
-- `descriptor-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `account-login-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `actions-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `administrator-commissioning-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `air-quality-cluster.xml`: Copyright (c) 2023-2025 Project CHIP Authors
+- `ambient-context-sensing-cluster.xml`: Copyright (c) 2025-2026 Project CHIP Authors
+- `ambient-sensing-union-cluster.xml`: Copyright (c) 2026 Project CHIP Authors
+- `application-basic-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `application-launcher-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `audio-control-cluster.xml`: Copyright (c) 2026 Project CHIP Authors
+- `audio-output-cluster.xml`: Copyright (c) 2023-2025 Project CHIP Authors
+- `av-analysis-cluster.xml`: Copyright (c) 2026 Project CHIP Authors
+- `ballast-configuration-cluster.xml`: Copyright (c) 2023 Project CHIP Authors
 - `basic-information-cluster.xml`: Copyright (c) 2021-2026 Project CHIP Authors
-
-Additional audited SDK ZAP inputs for lighting (dimming and color):
-
-- `level-control-cluster.xml`: Copyright (c) 2023-2025 Project CHIP Authors
+- `binding-cluster.xml`: Copyright (c) 2020-2025 Project CHIP Authors
+- `boolean-state-cluster.xml`: Copyright (c) 2021-2026 Project CHIP Authors
+- `boolean-state-configuration-cluster.xml`: Copyright (c) 2023-2026 Project CHIP Authors
+- `bridged-device-basic-information-cluster.xml`: Copyright (c) 2021-2026 Project CHIP Authors
+- `camera-av-settings-user-level-management-cluster.xml`: Copyright (c) 2024-2025 Project CHIP Authors
+- `camera-av-stream-management-cluster.xml`: Copyright (c) 2024-2026 Project CHIP Authors
+- `channel-cluster.xml`: Copyright (c) 2021 Project CHIP Authors
+- `chime-cluster.xml`: Copyright (c) 2024-2026 Project CHIP Authors
+- `chip-types.xml`: Copyright (c) 2021 Project CHIP Authors
+- `closure-control-cluster.xml`: Copyright (c) 2025-2026 Project CHIP Authors
+- `closure-dimension-cluster.xml`: Copyright (c) 2025-2026 Project CHIP Authors
 - `color-control-cluster.xml`: Copyright (c) 2023-2026 Project CHIP Authors
-
-Original Apache-2.0 headers and source bytes are retained at the same SDK tag/SHA.
+- `commissioner-control-cluster.xml`: Copyright (c) 2024-2025 Project CHIP Authors
+- `commissioning-proxy-cluster.xml`: Copyright (c) 2026 Project CHIP Authors
+- `commodity-metering-cluster.xml`: Copyright (c) 2025 Project CHIP Authors
+- `commodity-price-cluster.xml`: Copyright (c) 2025 Project CHIP Authors
+- `commodity-tariff-cluster.xml`: Copyright (c) 2025-2026 Project CHIP Authors
+- `concentration-measurement-cluster.xml`: Copyright (c) 2023-2026 Project CHIP Authors
+- `content-app-observer-cluster.xml`: Copyright (c) 2023-2025 Project CHIP Authors
+- `content-control-cluster.xml`: Copyright (c) 2023-2025 Project CHIP Authors
+- `content-launch-cluster.xml`: Copyright (c) 2021-2026 Project CHIP Authors
+- `descriptor-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `device-energy-management-cluster.xml`: Copyright (c) 2023-2026 Project CHIP Authors
+- `device-energy-management-mode-cluster.xml`: Copyright (c) 2024 Project CHIP Authors
+- `diagnostic-logs-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `dishwasher-alarm-cluster.xml`: Copyright (c) 2023-2025 Project CHIP Authors
+- `dishwasher-mode-cluster.xml`: Copyright (c) 2023-2026 Project CHIP Authors
+- `door-lock-cluster.xml`: Copyright (c) 2021-2026 Project CHIP Authors
+- `dynamic-lighting-cluster.xml`: Copyright (c) 2026 Project CHIP Authors
+- `ecosystem-information-cluster.xml`: Copyright (c) 2024-2025 Project CHIP Authors
+- `electrical-alarm-cluster.xml`: Copyright (c) 2026 Project CHIP Authors
+- `electrical-distribution-cluster.xml`: Copyright (c) 2026 Project CHIP Authors
+- `electrical-energy-measurement-cluster.xml`: Copyright (c) 2023-2025 Project CHIP Authors
+- `electrical-grid-conditions-cluster.xml`: Copyright (c) 2025 Project CHIP Authors
+- `electrical-power-measurement-cluster.xml`: Copyright (c) 2023-2025 Project CHIP Authors
+- `electrical-protection-alarm-cluster.xml`: Copyright (c) 2026 Project CHIP Authors
+- `energy-evse-cluster.xml`: Copyright (c) 2023-2024 Project CHIP Authors
+- `energy-evse-mode-cluster.xml`: Copyright (c) 2024 Project CHIP Authors
+- `energy-preference-cluster.xml`: Copyright (c) 2023-2025 Project CHIP Authors
+- `ethernet-network-diagnostics-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `fan-control-cluster.xml`: Copyright (c) 2023-2025 Project CHIP Authors
+- `fault-injection-cluster.xml`: Copyright (c) 2022 Project CHIP Authors
+- `fixed-label-cluster.xml`: Copyright (c) 2021-2026 Project CHIP Authors
+- `flow-measurement-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `general-commissioning-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `general-diagnostics-cluster.xml`: Copyright (c) 2021-2026 Project CHIP Authors
+- `global-attributes.xml`: Copyright (c) 2021-2023 Project CHIP Authors
+- `global-bitmaps.xml`: Copyright (c) 2024 Project CHIP Authors
+- `global-enums.xml`: Copyright (c) 2024-2025 Project CHIP Authors
+- `global-structs.xml`: Copyright (c) 2024-2026 Project CHIP Authors
+- `group-key-mgmt-cluster.xml`: Copyright (c) 2021-2026 Project CHIP Authors
+- `groupcast-cluster.xml`: Copyright (c) 2025-2026 Project CHIP Authors
+- `groups-cluster.xml`: Copyright (c) 2023-2026 Project CHIP Authors
+- `humidistat-cluster.xml`: Copyright (c) 2026 Project CHIP Authors
+- `icd-management-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `identify-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `illuminance-measurement-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `joint-fabric-administrator-cluster.xml`: Copyright (c) 2025-2026 Project CHIP Authors
+- `joint-fabric-datastore-cluster.xml`: Copyright (c) 2025-2026 Project CHIP Authors
+- `keypad-input-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `laundry-dryer-controls-cluster.xml`: Copyright (c) 2023-2025 Project CHIP Authors
+- `laundry-washer-mode-cluster.xml`: Copyright (c) 2021-2026 Project CHIP Authors
+- `level-control-cluster.xml`: Copyright (c) 2023-2025 Project CHIP Authors
+- `localization-configuration-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `low-power-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `matter-devices.xml`: Copyright (c) 2021 Project CHIP Authors
+- `measurement-and-sensing.xml`: Copyright (c) 2024 Project CHIP Authors
+- `media-file-management-cluster.xml`: Copyright (c) 2026 Project CHIP Authors
+- `media-input-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `media-playback-cluster.xml`: Copyright (c) 2021-2026 Project CHIP Authors
+- `messages-cluster.xml`: Copyright (c) 2024-2026 Project CHIP Authors
+- `meter-identification-cluster.xml`: Copyright (c) 2025 Project CHIP Authors
+- `microwave-oven-control-cluster.xml`: Copyright (c) 2023-2025 Project CHIP Authors
+- `microwave-oven-mode-cluster.xml`: Copyright (c) 2023-2026 Project CHIP Authors
+- `mode-base-cluster.xml`: Copyright (c) 2021 Project CHIP Authors
+- `mode-select-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `network-commissioning-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `network-identity-management-cluster.xml`: Copyright (c) 2025-2026 Project CHIP Authors
+- `occupancy-sensing-cluster.xml`: Copyright (c) 2023-2026 Project CHIP Authors
+- `onoff-cluster.xml`: Copyright (c) 2023-2025 Project CHIP Authors
+- `operational-credentials-cluster.xml`: Copyright (c) 2021-2026 Project CHIP Authors
+- `operational-state-cluster.xml`: Copyright (c) 2023-2026 Project CHIP Authors
+- `operational-state-oven-cluster.xml`: Copyright (c) 2023-2026 Project CHIP Authors
+- `operational-state-rvc-cluster.xml`: Copyright (c) 2023-2026 Project CHIP Authors
+- `ota-provider-cluster.xml`: Copyright (c) 2026 Project CHIP Authors
+- `ota-requestor-cluster.xml`: Copyright (c) 2026 Project CHIP Authors
+- `oven-mode-cluster.xml`: Copyright (c) 2023-2026 Project CHIP Authors
+- `power-source-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `power-source-configuration-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `power-topology-cluster.xml`: Copyright (c) 2024-2026 Project CHIP Authors
+- `pressure-measurement-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `proximity-ranging-cluster.xml`: Copyright (c) 2026 Project CHIP Authors
+- `proxy-configuration-cluster.xml`: Copyright (c) 2021 Project CHIP Authors
+- `proxy-discovery-cluster.xml`: Copyright (c) 2021 Project CHIP Authors
+- `proxy-valid-cluster.xml`: Copyright (c) 2021 Project CHIP Authors
+- `pump-configuration-and-control-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `push-av-stream-transport-cluster.xml`: Copyright (c) 2024-2026 Project CHIP Authors
+- `pwm-cluster.xml`: Copyright (c) 2021 Project CHIP Authors
+- `refrigerator-alarm.xml`: Copyright (c) 2023-2025 Project CHIP Authors
+- `refrigerator-and-temperature-controlled-cabinet-mode-cluster.xml`: Copyright (c) 2021-2026 Project CHIP Authors
+- `relative-humidity-measurement-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `resource-monitoring-cluster.xml`: Copyright (c) 2023-2025 Project CHIP Authors
+- `rvc-clean-mode-cluster.xml`: Copyright (c) 2021-2026 Project CHIP Authors
+- `rvc-run-mode-cluster.xml`: Copyright (c) 2021-2026 Project CHIP Authors
+- `sample-mei-cluster.xml`: Copyright (c) 2023 Project CHIP Authors
+- `scene.xml`: Copyright (c) 2022-2025 Project CHIP Authors
+- `semantic-tag-namespace-enums.xml`: Copyright (c) 2024 Project CHIP Authors
+- `service-area-cluster.xml`: Copyright (c) 2023-2025 Project CHIP Authors
+- `smoke-co-alarm-cluster.xml`: Copyright (c) 2023-2026 Project CHIP Authors
+- `software-diagnostics-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `soil-measurement-cluster.xml`: Copyright (c) 2025 Project CHIP Authors
+- `switch-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `target-navigator-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `temperature-control-cluster.xml`: Copyright (c) 2023-2025 Project CHIP Authors
+- `temperature-controlled-cabinet-topology-cluster.xml`: Copyright (c) 2026 Project CHIP Authors
+- `temperature-measurement-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `test-cluster.xml`: Copyright (c) 2021 Project CHIP Authors
+- `test-hidden-manufacturer-specific-cluster.xml`: Copyright (c) 2025 Project CHIP Authors
+- `thermostat-cluster.xml`: Copyright (c) 2021-2026 Project CHIP Authors
+- `thermostat-user-interface-configuration-cluster.xml`: Copyright (c) 2023-2025 Project CHIP Authors
+- `thread-border-router-management-cluster.xml`: Copyright (c) 2024-2025 Project CHIP Authors
+- `thread-network-diagnostics-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `thread-network-directory-cluster.xml`: Copyright (c) 2024-2025 Project CHIP Authors
+- `time-format-localization-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `time-synchronization-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `tls-certificate-management-cluster.xml`: Copyright (c) 2024-2026 Project CHIP Authors
+- `tls-client-management-cluster.xml`: Copyright (c) 2025-2026 Project CHIP Authors
+- `unit-localization-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `user-label-cluster.xml`: Copyright (c) 2021-2026 Project CHIP Authors
+- `valve-configuration-and-control-cluster.xml`: Copyright (c) 2023-2026 Project CHIP Authors
+- `wake-on-lan-cluster.xml`: Copyright (c) 2021-2023 Project CHIP Authors
+- `washer-controls-cluster.xml`: Copyright (c) 2023-2026 Project CHIP Authors
+- `water-heater-management-cluster.xml`: Copyright (c) 2024 Project CHIP Authors
+- `water-heater-mode-cluster.xml`: Copyright (c) 2024 Project CHIP Authors
+- `webrtc-provider-cluster.xml`: Copyright (c) 2025-2026 Project CHIP Authors
+- `webrtc-requestor-cluster.xml`: Copyright (c) 2025-2026 Project CHIP Authors
+- `wifi-network-diagnostics-cluster.xml`: Copyright (c) 2021-2025 Project CHIP Authors
+- `wifi-network-management-cluster.xml`: Copyright (c) 2024-2025 Project CHIP Authors
+- `window-covering.xml`: Copyright (c) 2008-2026,2020 Silicon Labs
+- `zone-management-cluster.xml`: Copyright (c) 2024-2026 Project CHIP Authors

@@ -6,6 +6,7 @@ package datamodel
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/cybergarage/go-matter/matter/protocol/im"
 )
@@ -139,6 +140,19 @@ func (c *Catalog) Cluster(id im.ClusterID) (Cluster, bool) {
 	}
 	return Cluster{}, false
 }
+
+// ClusterByName returns the cluster of a name, ignoring case, as a device
+// type's requirements name it: the SDK writes "Wake On LAN" there for the
+// cluster it names "Wake on LAN".
+func (c *Catalog) ClusterByName(name string) (Cluster, bool) {
+	for _, v := range c.Clusters {
+		if strings.EqualFold(v.Name, name) {
+			return v, true
+		}
+	}
+	return Cluster{}, false
+}
+
 func (c *Catalog) DeviceType(id uint32) (DeviceType, bool) {
 	for _, v := range c.DeviceTypes {
 		if v.ID == id {
