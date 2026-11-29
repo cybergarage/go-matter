@@ -1,0 +1,659 @@
+// Copyright (C) 2026 The go-matter Authors. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//	http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package device
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+
+	"github.com/cybergarage/go-matter/matter/datamodel"
+	"github.com/cybergarage/go-matter/matter/datamodel/command"
+	"github.com/cybergarage/go-matter/matter/datamodel/conformance"
+	"github.com/cybergarage/go-matter/matter/encoding/tlv"
+	"github.com/cybergarage/go-matter/matter/protocol/im"
+)
+
+var (
+	// ErrUnknownCluster is returned for a cluster the catalog does not
+	// define.
+	ErrUnknownCluster = errors.New("device: the cluster is not in the catalog")
+	// ErrClusterExists is returned when a cluster is added to an endpoint
+	// twice.
+	ErrClusterExists = errors.New("device: the endpoint has the cluster already")
+	// ErrUnknownFeature is returned for a feature the cluster does not
+	// define.
+	ErrUnknownFeature = errors.New("device: the cluster has no such feature")
+	// ErrUnknownName is returned for an attribute, a command or an event
+	// the cluster does not define.
+	ErrUnknownName = errors.New("device: the cluster has no such element")
+	// ErrNotAllowed is returned for an element the cluster's conformance
+	// disallows with its features, or which is provisional.
+	ErrNotAllowed = errors.New("device: the cluster's conformance does not allow the element")
+	// ErrInvalidAttributeValue is returned when Set is given a value the
+	// attribute's type does not take.
+	ErrInvalidAttributeValue = errors.New("device: invalid attribute value")
+	// ErrUnsupportedAttribute is returned for an attribute the dynamic
+	// clusters do not serve yet: a global one, or a fabric-scoped one.
+	ErrUnsupportedAttribute = errors.New("device: the attribute is not supported")
+	// ErrNoValue is returned by Get for an attribute which has not been
+	// set.
+	ErrNoValue = errors.New("device: the attribute has no value")
+)
+
+const (
+	featureMapAttribute      im.AttributeID = 0xFFFC
+	clusterRevisionAttribute im.AttributeID = 0xFFFD
+	firstGlobalAttribute     im.AttributeID = 0xF000
+	provisionalMaturity                     = "provisional"
+	requestSource                           = "client"
+	responseSource                          = "server"
+)
+
+// Fields are the values of the fields of a command or an event, or of the
+// members of a structure, by name.
+type Fields = map[string]any
+
+// ClusterOption configures a cluster AddCluster adds.
+type ClusterOption func(*clusterOptions)
+
+type clusterOptions struct {
+	features    []string
+	provisional bool
+}
+
+// WithFeatures gives the features of a cluster, by name or by code, such
+// as "Lighting" or "LT" for Level Control; the FeatureMap reports them.
+func WithFeatures(features ...string) ClusterOption {
+	return func(o *clusterOptions) {
+		o.features = append(o.features, features...)
+	}
+}
+
+// WithProvisional allows the provisional elements of a cluster, which the
+// SDK marks provisional; without it, they are refused like disallowed
+// ones, as is a provisional cluster.
+func WithProvisional() ClusterOption {
+	return func(o *clusterOptions) {
+		o.provisional = true
+	}
+}
+
+// WithCatalog gives the data model catalog the device's dynamic clusters
+// are built from, instead of the one datamodel.Load decodes when the
+// first is added.
+func WithCatalog(c *datamodel.Catalog) Option {
+	return func(d *Device) error {
+		d.catalogOnce.Do(func() { d.catalog = c })
+		return nil
+	}
+}
+
+// Catalog returns the data model catalog the device builds its dynamic
+// clusters from.
+func (d *Device) Catalog() (*datamodel.Catalog, error) {
+	d.catalogOnce.Do(func() {
+		d.catalog, d.catalogErr = datamodel.Load()
+	})
+	return d.catalog, d.catalogErr
+}
+
+// Cluster is a server cluster of an endpoint, built at run time from the
+// definition the data model catalog has of it (M4 of v1.1): its
+// attributes are values the application sets, checked against their
+// types, and its commands and events are named as the catalog names them.
+// It serves FeatureMap and ClusterRevision; the server computes the
+// other global attributes from what is registered.
+//
+// A value is given as command.Field's EncodeValue takes it, and returned
+// as Decode returns it: a uint64 for an unsigned integer, an enumeration
+// or a bitmap, an int64, a float64, a string, a []byte, a []any for a list
+// and a Fields for a structure, nil for null.
+type Cluster struct {
+	ep          *Endpoint
+	def         datamodel.Cluster
+	catalog     *datamodel.Catalog
+	featureMap  uint32
+	provisional bool
+
+	mu         sync.Mutex
+	values     map[im.AttributeID]any
+	fields     map[im.AttributeID]command.Field
+	writers    map[im.AttributeID]WriteHandler
+	registered map[im.AttributeID]bool
+}
+
+type clusterKey struct {
+	endpoint im.EndpointID
+	cluster  im.ClusterID
+}
+
+// AddCluster adds the server cluster the catalog names name, such as
+// "Level Control", to the endpoint.
+func (ep *Endpoint) AddCluster(name string, opts ...ClusterOption) (*Cluster, error) {
+	catalog, err := ep.device.Catalog()
+	if err != nil {
+		return nil, err
+	}
+	def, ok := catalog.ClusterByName(name)
+	if !ok {
+		return nil, fmt.Errorf("%w: %q", ErrUnknownCluster, name)
+	}
+	return ep.addCluster(catalog, def, opts)
+}
+
+// AddClusterByID adds the server cluster with the ID to the endpoint.
+func (ep *Endpoint) AddClusterByID(id im.ClusterID, opts ...ClusterOption) (*Cluster, error) {
+	catalog, err := ep.device.Catalog()
+	if err != nil {
+		return nil, err
+	}
+	def, ok := catalog.Cluster(id)
+	if !ok {
+		return nil, fmt.Errorf("%w: 0x%04X", ErrUnknownCluster, uint32(id))
+	}
+	return ep.addCluster(catalog, def, opts)
+}
+
+// Cluster returns the cluster AddCluster added to the endpoint by name,
+// as the catalog writes it, in any case.
+func (ep *Endpoint) Cluster(name string) (*Cluster, bool) {
+	ep.device.mu.Lock()
+	defer ep.device.mu.Unlock()
+	for key, c := range ep.device.clusters {
+		if key.endpoint == ep.id && strings.EqualFold(c.def.Name, name) {
+			return c, true
+		}
+	}
+	return nil, false
+}
+
+// ClusterByID returns the cluster AddCluster added to the endpoint by ID.
+func (ep *Endpoint) ClusterByID(id im.ClusterID) (*Cluster, bool) {
+	ep.device.mu.Lock()
+	defer ep.device.mu.Unlock()
+	c, ok := ep.device.clusters[clusterKey{endpoint: ep.id, cluster: id}]
+	return c, ok
+}
+
+func (ep *Endpoint) addCluster(catalog *datamodel.Catalog, def datamodel.Cluster, opts []ClusterOption) (*Cluster, error) {
+	var o clusterOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	if def.Definition.Property("apiMaturity") == provisionalMaturity && !o.provisional {
+		return nil, fmt.Errorf("%w: %s is provisional", ErrNotAllowed, def.Name)
+	}
+	featureMap, err := featureMapOf(def, o.features, o.provisional)
+	if err != nil {
+		return nil, err
+	}
+	c := &Cluster{
+		ep:          ep,
+		def:         def,
+		catalog:     catalog,
+		featureMap:  featureMap,
+		provisional: o.provisional,
+		mu:          sync.Mutex{},
+		values:      map[im.AttributeID]any{},
+		fields:      map[im.AttributeID]command.Field{},
+		writers:     map[im.AttributeID]WriteHandler{},
+		registered:  map[im.AttributeID]bool{},
+	}
+	key := clusterKey{endpoint: ep.id, cluster: def.ID}
+	d := ep.device
+	d.mu.Lock()
+	if _, ok := d.clusters[key]; ok {
+		d.mu.Unlock()
+		return nil, fmt.Errorf("%w: %s on endpoint %d", ErrClusterExists, def.Name, ep.id)
+	}
+	if d.clusters == nil {
+		d.clusters = map[clusterKey]*Cluster{}
+	}
+	d.clusters[key] = c
+	d.mu.Unlock()
+
+	ep.HandleAttribute(def.ID, featureMapAttribute, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
+		enc.PutUnsigned4(tag, c.featureMap)
+		return im.StatusSuccess
+	})
+	ep.HandleAttribute(def.ID, clusterRevisionAttribute, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
+		enc.PutUnsigned2(tag, def.Revision)
+		return im.StatusSuccess
+	})
+	if err := c.declareEvents(); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// featureMapOf returns the FeatureMap of the features, by name or code.
+func featureMapOf(def datamodel.Cluster, names []string, provisional bool) (uint32, error) {
+	features, err := conformance.Features(def)
+	if err != nil {
+		return 0, err
+	}
+	var fm uint32
+	for _, name := range names {
+		found := false
+		for _, f := range features {
+			if !strings.EqualFold(f.Name, name) && !strings.EqualFold(f.Code, name) {
+				continue
+			}
+			if f.Definition.Property("apiMaturity") == provisionalMaturity && !provisional {
+				return 0, fmt.Errorf("%w: %s feature %s is provisional", ErrNotAllowed, def.Name, f.Name)
+			}
+			fm |= 1 << f.Bit
+			found = true
+		}
+		if !found {
+			return 0, fmt.Errorf("%w: %s has no feature %q", ErrUnknownFeature, def.Name, name)
+		}
+	}
+	return fm, nil
+}
+
+// ID returns the cluster's ID.
+func (c *Cluster) ID() im.ClusterID {
+	return c.def.ID
+}
+
+// Name returns the cluster's name, as the catalog writes it.
+func (c *Cluster) Name() string {
+	return c.def.Name
+}
+
+// Definition returns the catalog's definition of the cluster.
+func (c *Cluster) Definition() datamodel.Cluster {
+	return c.def
+}
+
+// FeatureMap returns the features of the cluster.
+func (c *Cluster) FeatureMap() uint32 {
+	return c.featureMap
+}
+
+// HasFeature reports whether the cluster has a feature, by name or code.
+func (c *Cluster) HasFeature(name string) bool {
+	fm, err := featureMapOf(c.def, []string{name}, true)
+	return err == nil && c.featureMap&fm == fm
+}
+
+// allowedContext is the conformance context in which an element may be
+// present: the cluster's features, with every element present, so that
+// only the features disallow one.
+func (c *Cluster) allowedContext() (conformance.Context, error) {
+	all := map[uint32]bool{}
+	for _, a := range c.def.Attributes {
+		all[uint32(a.ID)] = true
+	}
+	commands := map[uint32]bool{}
+	for _, cmd := range c.def.Commands {
+		commands[uint32(cmd.ID)] = true
+	}
+	events := map[uint32]bool{}
+	evs, err := conformance.Events(c.def)
+	if err != nil {
+		return conformance.Context{}, err
+	}
+	for _, e := range evs {
+		events[e.ID] = true
+	}
+	in := conformance.Instance{FeatureMap: c.featureMap, Attributes: all, Commands: commands, Events: events, Values: nil, Conditions: map[string]bool{"Matter": true}}
+	return in.Context(c.def)
+}
+
+// allow returns ErrNotAllowed when the conformance of the element def
+// defines disallows it with the cluster's features, or it is provisional
+// and the cluster was not added WithProvisional.
+func (c *Cluster) allow(kind, name string, def datamodel.Element) error {
+	ctx, err := c.allowedContext()
+	if err != nil {
+		return err
+	}
+	r, err := conformance.Evaluate(def, ctx)
+	if err != nil {
+		return err
+	}
+	provisional := r.Kind == conformance.Provisional || def.Property("apiMaturity") == provisionalMaturity
+	switch {
+	case r.Kind == conformance.Disallowed:
+		return fmt.Errorf("%w: %s %s %s", ErrNotAllowed, c.def.Name, kind, name)
+	case provisional && !c.provisional:
+		return fmt.Errorf("%w: %s %s %s is provisional", ErrNotAllowed, c.def.Name, kind, name)
+	}
+	return nil
+}
+
+func (c *Cluster) attribute(name string) (datamodel.Attribute, error) {
+	for _, a := range c.def.Attributes {
+		if strings.EqualFold(a.Name, name) {
+			return a, nil
+		}
+	}
+	for _, g := range c.catalog.Globals {
+		if strings.EqualFold(g.Name, name) {
+			return datamodel.Attribute{}, fmt.Errorf("%w: %s is a global attribute", ErrUnsupportedAttribute, g.Name)
+		}
+	}
+	return datamodel.Attribute{}, fmt.Errorf("%w: %s has no attribute %q", ErrUnknownName, c.def.Name, name)
+}
+
+func (c *Cluster) attributeByID(id im.AttributeID) (datamodel.Attribute, error) {
+	if firstGlobalAttribute <= id {
+		return datamodel.Attribute{}, fmt.Errorf("%w: 0x%04X is a global attribute", ErrUnsupportedAttribute, uint32(id))
+	}
+	a, ok := c.def.Attribute(id)
+	if !ok {
+		return a, fmt.Errorf("%w: %s has no attribute 0x%04X", ErrUnknownName, c.def.Name, uint32(id))
+	}
+	return a, nil
+}
+
+// field returns the field of an attribute, checking that the cluster may
+// have it.
+func (c *Cluster) field(a datamodel.Attribute) (command.Field, error) {
+	c.mu.Lock()
+	f, ok := c.fields[a.ID]
+	c.mu.Unlock()
+	if ok {
+		return f, nil
+	}
+	if firstGlobalAttribute <= a.ID {
+		return f, fmt.Errorf("%w: %s is a global attribute", ErrUnsupportedAttribute, a.Name)
+	}
+	if err := c.allow("attribute", a.Name, a.Definition); err != nil {
+		return f, err
+	}
+	f, err := command.AttributeField(c.catalog, c.def.ID, a.ID)
+	if err != nil {
+		return f, err
+	}
+	if f.FabricScoped || (f.Elem != nil && f.Elem.FabricScoped) {
+		return f, fmt.Errorf("%w: %s is fabric-scoped", ErrUnsupportedAttribute, a.Name)
+	}
+	c.mu.Lock()
+	c.fields[a.ID] = f
+	c.mu.Unlock()
+	return f, nil
+}
+
+// Set sets the value of an attribute, by name, and reports the change to
+// the subscriptions. The first Set of an attribute adds it to the cluster
+// (its AttributeList), writable if the catalog says it is.
+func (c *Cluster) Set(name string, v any) error {
+	a, err := c.attribute(name)
+	if err != nil {
+		return err
+	}
+	return c.set(a, v)
+}
+
+// SetByID sets the value of an attribute, by ID, as Set does.
+func (c *Cluster) SetByID(id im.AttributeID, v any) error {
+	a, err := c.attributeByID(id)
+	if err != nil {
+		return err
+	}
+	return c.set(a, v)
+}
+
+func (c *Cluster) set(a datamodel.Attribute, v any) error {
+	f, err := c.field(a)
+	if err != nil {
+		return err
+	}
+	normalized, err := normalize(f, v)
+	if err != nil {
+		return fmt.Errorf("%w: %s %s: %w", ErrInvalidAttributeValue, c.def.Name, a.Name, err)
+	}
+	c.mu.Lock()
+	c.values[a.ID] = normalized
+	first := !c.registered[a.ID]
+	c.registered[a.ID] = true
+	c.mu.Unlock()
+	if first {
+		c.register(a, f)
+	}
+	c.ep.NotifyAttributeChanged(c.def.ID, a.ID)
+	return nil
+}
+
+// normalize returns a value as Decode returns it, checking it against
+// the field.
+func normalize(f command.Field, v any) (any, error) {
+	enc := tlv.NewEncoder()
+	if err := f.EncodeValue(enc, tlv.NewAnonymousTag(), v); err != nil {
+		return nil, err
+	}
+	dec := tlv.NewDecoderWithBytes(enc.Bytes())
+	if !dec.Next() {
+		return nil, dec.Error()
+	}
+	return f.Decode(dec, dec.Element())
+}
+
+// Get returns the value of an attribute, by name.
+func (c *Cluster) Get(name string) (any, error) {
+	a, err := c.attribute(name)
+	if err != nil {
+		return nil, err
+	}
+	return c.get(a)
+}
+
+// GetByID returns the value of an attribute, by ID.
+func (c *Cluster) GetByID(id im.AttributeID) (any, error) {
+	a, err := c.attributeByID(id)
+	if err != nil {
+		return nil, err
+	}
+	return c.get(a)
+}
+
+func (c *Cluster) get(a datamodel.Attribute) (any, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	v, ok := c.values[a.ID]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s %s", ErrNoValue, c.def.Name, a.Name)
+	}
+	return v, nil
+}
+
+// register serves an attribute's reads, and its writes if it is
+// writable.
+func (c *Cluster) register(a datamodel.Attribute, f command.Field) {
+	read := privilegeOf(a.Definition, "read", im.PrivilegeView)
+	c.ep.HandleAttribute(c.def.ID, a.ID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
+		c.mu.Lock()
+		v := c.values[a.ID]
+		c.mu.Unlock()
+		if err := f.EncodeValue(enc, tag, v); err != nil {
+			return im.StatusFailure
+		}
+		return im.StatusSuccess
+	}, im.WithPrivilege(read))
+	if !a.Writable {
+		return
+	}
+	write := privilegeOf(a.Definition, "write", im.DefaultWritePrivilege)
+	timed := a.Definition.Property("mustUseTimedWrite") == "true"
+	c.ep.HandleAttributeWrite(c.def.ID, a.ID, func(req *im.AttributeWriteRequest) im.Status {
+		return c.write(a, f, timed, req)
+	}, im.WithPrivilege(write))
+}
+
+// WriteHandler is told of a write of an attribute by a peer, with the
+// value written as Get returns it, before it is stored; a status other
+// than StatusSuccess refuses the write with that status.
+type WriteHandler func(req *im.AttributeWriteRequest, value any) im.Status
+
+// HandleWrite registers h for the writes of an attribute, by name, which
+// is checked against the attribute's type and constraints first.
+func (c *Cluster) HandleWrite(name string, h WriteHandler) error {
+	a, err := c.attribute(name)
+	if err != nil {
+		return err
+	}
+	if !a.Writable {
+		return fmt.Errorf("%w: %s %s is not writable", ErrNotAllowed, c.def.Name, a.Name)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.writers[a.ID] = h
+	return nil
+}
+
+func (c *Cluster) write(a datamodel.Attribute, f command.Field, timed bool, req *im.AttributeWriteRequest) im.Status {
+	if timed && !req.Timed {
+		return im.StatusNeedsTimedInteraction
+	}
+	dec, elem, err := req.Decoder()
+	if err != nil {
+		return im.StatusInvalidAction
+	}
+	written := f
+	if req.Append {
+		if f.Kind != command.KindList {
+			return im.StatusInvalidAction
+		}
+		written = *f.Elem
+	}
+	v, err := written.Decode(dec, elem)
+	if err != nil {
+		return im.StatusInvalidDataType
+	}
+	if req.Append {
+		c.mu.Lock()
+		entries, _ := c.values[a.ID].([]any)
+		c.mu.Unlock()
+		v = append(append([]any{}, entries...), v)
+	}
+	// Encoding checks the bounds Decode does not.
+	v, err = normalize(f, v)
+	if err != nil {
+		return im.StatusConstraintError
+	}
+	c.mu.Lock()
+	h := c.writers[a.ID]
+	c.mu.Unlock()
+	if h != nil {
+		if status := h(req, v); status != im.StatusSuccess {
+			return status
+		}
+	}
+	c.mu.Lock()
+	c.values[a.ID] = v
+	c.mu.Unlock()
+	return im.StatusSuccess
+}
+
+// privilegeOf returns the privilege the access element of a definition
+// gives an operation, such as <access op="write" privilege="manage"/>.
+func privilegeOf(def datamodel.Element, op string, otherwise im.Privilege) im.Privilege {
+	for _, access := range def.NamedChildren("access") {
+		if access.Property("op") != op {
+			continue
+		}
+		p := access.Property("privilege")
+		if p == "" {
+			p = access.Property("role")
+		}
+		switch p {
+		case "view":
+			return im.PrivilegeView
+		case "operate":
+			return im.PrivilegeOperate
+		case "manage":
+			return im.PrivilegeManage
+		case "administer":
+			return im.PrivilegeAdminister
+		}
+	}
+	return otherwise
+}
+
+// Require checks that the cluster defines and may have each element named,
+// an attribute, a command or an event, so that a misspelt name is found
+// when the cluster is set up rather than when it is used.
+func (c *Cluster) Require(names ...string) error {
+	var errs []error
+	for _, name := range names {
+		if err := c.require(name); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (c *Cluster) require(name string) error {
+	if a, err := c.attribute(name); err == nil {
+		_, err := c.field(a)
+		return err
+	}
+	for _, cmd := range c.def.Commands {
+		if strings.EqualFold(cmd.Name, name) {
+			return c.allow("command", cmd.Name, cmd.Definition)
+		}
+	}
+	for _, ev := range c.def.Definition.NamedChildren("event") {
+		if strings.EqualFold(ev.Property("name"), name) {
+			return c.allow("event", ev.Property("name"), ev)
+		}
+	}
+	return fmt.Errorf("%w: %s has no element %q", ErrUnknownName, c.def.Name, name)
+}
+
+// Problems returns how the cluster, with the attributes set and the
+// commands handled so far, does not conform to its definition (Matter
+// Core 7.3), such as a mandatory attribute which has no value yet.
+func (c *Cluster) Problems() ([]conformance.Problem, error) {
+	in := conformance.Instance{
+		FeatureMap: c.featureMap,
+		Attributes: map[uint32]bool{},
+		Commands:   map[uint32]bool{},
+		Events:     map[uint32]bool{},
+		Values:     map[string]int64{},
+		Conditions: map[string]bool{"Matter": true},
+	}
+	c.mu.Lock()
+	for id, v := range c.values {
+		in.Attributes[uint32(id)] = true
+		if a, ok := c.def.Attribute(id); ok {
+			switch n := v.(type) {
+			case uint64:
+				in.Values[a.Name] = int64(n) //nolint:gosec // conformance compares small values
+			case int64:
+				in.Values[a.Name] = n
+			}
+		}
+	}
+	c.mu.Unlock()
+	for _, id := range c.ep.server.AcceptedCommands(c.ep.id, c.def.ID) {
+		in.Commands[uint32(id)] = true
+	}
+	evs, err := conformance.Events(c.def)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range evs {
+		if c.allow("event", e.Name, e.Definition) == nil {
+			in.Events[e.ID] = true
+		}
+	}
+	return conformance.Check(c.def, in)
+}

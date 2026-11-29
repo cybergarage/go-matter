@@ -27,6 +27,7 @@ import (
 	"github.com/cybergarage/go-logger/log"
 	"github.com/cybergarage/go-matter/matter/credentials"
 	"github.com/cybergarage/go-matter/matter/crypto"
+	"github.com/cybergarage/go-matter/matter/datamodel"
 	"github.com/cybergarage/go-matter/matter/encoding/message"
 	"github.com/cybergarage/go-matter/matter/mdns"
 	caseprotocol "github.com/cybergarage/go-matter/matter/protocol/case"
@@ -291,6 +292,13 @@ type Device struct {
 	store       store.DeviceStore
 	attestation credentials.AttestationProvider
 	imServer    *im.Server
+	// catalog is the data model catalog of the dynamic clusters, decoded
+	// once when the first is added unless WithCatalog gives it.
+	catalogOnce sync.Once
+	catalog     *datamodel.Catalog
+	catalogErr  error
+	// clusters are the dynamic clusters of the endpoints.
+	clusters map[clusterKey]*Cluster
 	// bootReason is why the device booted (WithBootReason).
 	bootReason BootReason
 	basicInfo  *basicInformation
@@ -366,6 +374,10 @@ func New(opts ...Option) (*Device, error) {
 		store:       nil,
 		attestation: nil,
 		imServer:    im.NewServer(),
+		catalogOnce: sync.Once{},
+		catalog:     nil,
+		catalogErr:  nil,
+		clusters:    map[clusterKey]*Cluster{},
 		failSafe:    nil,
 		cases:       map[string]*peerTransport{},
 		sessions:    map[types.SessionID]*Session{},
