@@ -146,6 +146,13 @@ var (
 	chunkOtherPath = AttributePath{Endpoint: 0, Cluster: 0x001F, Attribute: 0x0001}
 )
 
+// heldWrites returns how many writes in chunks the server holds.
+func heldWrites(srv *Server) int {
+	srv.subs.mutex.Lock()
+	defer srv.subs.mutex.Unlock()
+	return len(srv.subs.writes)
+}
+
 func writeChunkOn(t *testing.T, client SecureSession, exchange message.ExchangeID, c writeChunk) []uint64 {
 	t.Helper()
 	if err := transmitOnExchange(client, message.WriteRequestMessage, exchange, c.encode(chunkListPath)); err != nil {
@@ -184,10 +191,7 @@ func TestServerWriteInChunksKeepsAccess(t *testing.T) {
 	if got := list.get(); !slices.Equal(got, []uint64{5, 3}) {
 		t.Fatalf("the list is %v, want [5 3]", got)
 	}
-	srv.subs.mutex.Lock()
-	left := len(srv.subs.writes)
-	srv.subs.mutex.Unlock()
-	if left != 0 {
+	if left := heldWrites(srv); left != 0 {
 		t.Fatalf("%d writes are still held after the last chunk", left)
 	}
 
@@ -255,10 +259,7 @@ func TestServerRefusesAChunkWithAnotherTimedFlag(t *testing.T) {
 	if got := list.get(); !slices.Equal(got, []uint64{5}) {
 		t.Fatalf("the list is %v, want [5]: the mismatched chunk is not written", got)
 	}
-	srv.subs.mutex.Lock()
-	left := len(srv.subs.writes)
-	srv.subs.mutex.Unlock()
-	if left != 0 {
+	if left := heldWrites(srv); left != 0 {
 		t.Fatalf("%d writes are still held after the mismatch", left)
 	}
 }
