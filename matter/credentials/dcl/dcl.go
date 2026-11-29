@@ -222,7 +222,7 @@ func WriteCertificates(dir string, certs []*x509.Certificate) error {
 	}
 	defer os.RemoveAll(tmp)
 	for name, der := range files {
-		if err := os.WriteFile(filepath.Join(tmp, name), der, 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(tmp, name), der, 0o644); err != nil { //nolint:gosec // public certificates, checked in
 			return fmt.Errorf("dcl: %w", err)
 		}
 	}

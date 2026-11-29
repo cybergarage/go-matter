@@ -366,7 +366,7 @@ func TestEventDeltaTimestampNeedsAnEventBefore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := append(hdr, encodeEventReportData(t, nil, []testEvent{{number: 1, timestamp: 5, delta: true}}, false, true)...)
+	raw := append(append([]byte{}, hdr...), encodeEventReportData(t, nil, []testEvent{{number: 1, timestamp: 5, delta: true}}, false, true)...)
 	rd, err := decodeReportData(raw)
 	if err != nil {
 		t.Fatal(err)

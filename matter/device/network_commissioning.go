@@ -27,7 +27,7 @@ import (
 // (11.9).
 const NetworkCommissioningClusterID im.ClusterID = 0x0031
 
-// 11.9.6. Network Commissioning Attributes
+// 11.9.6. Network Commissioning Attributes.
 const (
 	maxNetworksAttributeID           im.AttributeID = 0x0000
 	networksAttributeID              im.AttributeID = 0x0001

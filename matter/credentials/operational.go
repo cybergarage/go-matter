@@ -134,11 +134,13 @@ func ParseOperationalCertificate(tlvBytes []byte) (*OperationalCertificate, erro
 // CertificateIdentity returns the node ID and the fabric ID of the subject
 // of an operational certificate in its X.509 form, 0 for an attribute the
 // subject does not have (6.5.6.1. Matter DN attributes).
-func CertificateIdentity(cert *x509.Certificate) (nodeID uint64, fabricID uint64, err error) {
-	if nodeID, _, err = subjectUint64(cert, oidMatterNodeID); err != nil {
+func CertificateIdentity(cert *x509.Certificate) (uint64, uint64, error) {
+	nodeID, _, err := subjectUint64(cert, oidMatterNodeID)
+	if err != nil {
 		return 0, 0, err
 	}
-	if fabricID, _, err = subjectUint64(cert, oidMatterFabricID); err != nil {
+	fabricID, _, err := subjectUint64(cert, oidMatterFabricID)
+	if err != nil {
 		return 0, 0, err
 	}
 	return nodeID, fabricID, nil

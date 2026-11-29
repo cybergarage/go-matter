@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 
@@ -479,12 +480,7 @@ func containsCertificate(list []*x509.Certificate, cert *x509.Certificate) bool 
 }
 
 func containsUint16(list []uint16, v uint16) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, v)
 }
 
 // Matter DN attributes of attestation certificates (6.2.2.2).

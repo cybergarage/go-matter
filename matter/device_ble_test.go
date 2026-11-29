@@ -188,8 +188,7 @@ func TestBLEReceiveEndsWithTheCommissioning(t *testing.T) {
 	dev := receivingDevice(t, tr)
 	dev.commissioning = commissioning
 
-	caller, cancelCaller := context.WithCancel(context.Background())
-	defer cancelCaller()
+	caller := t.Context()
 	done := make(chan error, 1)
 	go func() {
 		_, err := dev.Receive(caller)

@@ -471,7 +471,7 @@ func TestFailSafeExpiryErrorAfterUnansweredConnectNetwork(t *testing.T) {
 	if err := failSafeExpiryError(deviceOperationalIdentity{failSafeExpiresBy: past}, cause); strings.Contains(err.Error(), "ConnectNetwork") {
 		t.Fatalf("failSafeExpiryError(answered) = %v", err)
 	}
-	if err := failSafeExpiryError(deviceOperationalIdentity{failSafeExpiresBy: time.Now().Add(time.Minute), connectNetworkUnanswered: true}, cause); err != cause {
+	if err := failSafeExpiryError(deviceOperationalIdentity{failSafeExpiresBy: time.Now().Add(time.Minute), connectNetworkUnanswered: true}, cause); !errors.Is(err, cause) {
 		t.Fatalf("failSafeExpiryError(in time) = %v", err)
 	}
 }
