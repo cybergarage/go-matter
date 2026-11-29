@@ -44,8 +44,10 @@ device/
 │       ├── acl.json
 │       ├── groupkeys.json
 │       └── scenes.json
-└── counters/
-    └── <name>                the counter's bound, in decimal
+├── counters/
+│   └── <name>                the counter's bound, in decimal
+└── attributes/
+    └── <endpoint>/<cluster>/<attribute>   4, 8 and 8 hex digits; one TLV element
 ```
 
 Each fabric's records sit in their own directory, so `RemoveDeviceFabric`
@@ -110,6 +112,18 @@ n, err := boot.Next()
 
 `Next` does not advance when the bound cannot be persisted, so a value is
 never handed out that a restart could repeat.
+
+## Attributes
+
+A device keeps the values of its nonvolatile attributes, those a dynamic
+cluster makes persistent with `SetPersistent` (such as StartUpOnOff), in
+`store.AttributeStore`: each value is one TLV element, keyed by endpoint,
+cluster and attribute. The DeviceStore `NewDeviceStore` returns implements
+it; `DeviceStore` itself is unchanged, so a store of an application's own
+which does not implement it works as before, and the device keeps those
+values in memory only. The attributes are the node's, not a fabric's: a
+fabric-scoped list keeps every fabric's entries in one value, and the
+device removes a fabric's entries when RemoveFabric removes the fabric.
 
 ## What the store checks
 

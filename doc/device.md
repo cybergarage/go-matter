@@ -28,7 +28,7 @@ work with Google Home and Amazon Alexa and to fix its API.
 Not implemented yet:
 
 - Data version filters
-- The behaviors of the dynamic clusters (a Level Control transition, say), which the application implements; persisting their attributes; fabric-scoped attributes
+- The behaviors of the dynamic clusters (a Level Control transition, say), which the application implements
 - Wi-Fi or Thread in Network Commissioning
 - Checking an endpoint against the requirements of its device types
 - Commissioning over BLE (not planned)
@@ -128,6 +128,22 @@ number, err := sw.Emit("InitialPress", device.Fields{"NewPosition": 1})
 - FeatureMap and ClusterRevision come from the catalog; the server computes
   AttributeList, AcceptedCommandList and GeneratedCommandList, and the
   Descriptor lists the cluster in ServerList.
+
+- `SetPersistent` makes an attribute nonvolatile, such as StartUpOnOff: it
+  takes the value stored before, or the initial one, and stores each new
+  value in the device's store (the built-in one implements
+  `store.AttributeStore`; a store which does not keeps them in memory). A
+  stored value the attribute does not take any more is ignored.
+- `SetDefaults` sets each mandatory attribute without a value to the
+  catalog's default, or to null, the least value of its type, an empty list.
+  Those which have none, such as the SupportedModes of a Mode cluster, are
+  returned with `ErrNoDefault`, for the application to set.
+- A list of fabric-scoped structures, such as Binding's, keeps the entries
+  of each fabric (Matter Core 7.13.6): a write replaces or appends to the
+  writer's fabric's entries only, with its FabricIndex; a read by another
+  fabric does not see the fabric-sensitive members, a fabric-filtered read
+  sees its own entries only; RemoveFabric removes the fabric's entries.
+  An entry `Set` by the application names its `FabricIndex`.
 
 The catalog is decoded when the first cluster is added (a few hundred milliseconds);
 `WithCatalog` shares one already decoded.

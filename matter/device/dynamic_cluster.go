@@ -20,11 +20,13 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/cybergarage/go-logger/log"
 	"github.com/cybergarage/go-matter/matter/datamodel"
 	"github.com/cybergarage/go-matter/matter/datamodel/command"
 	"github.com/cybergarage/go-matter/matter/datamodel/conformance"
 	"github.com/cybergarage/go-matter/matter/encoding/tlv"
 	"github.com/cybergarage/go-matter/matter/protocol/im"
+	"github.com/cybergarage/go-matter/matter/store"
 )
 
 var (
@@ -47,8 +49,13 @@ var (
 	// attribute's type does not take.
 	ErrInvalidAttributeValue = errors.New("device: invalid attribute value")
 	// ErrUnsupportedAttribute is returned for an attribute the dynamic
-	// clusters do not serve yet: a global one, or a fabric-scoped one.
+	// clusters do not serve: a global one, or a fabric-scoped structure
+	// which is not in a list.
 	ErrUnsupportedAttribute = errors.New("device: the attribute is not supported")
+	// ErrNoDefault is returned by SetDefaults for a mandatory attribute
+	// which has no default the catalog gives or its type has, such as a
+	// list of at least one entry: the application sets it.
+	ErrNoDefault = errors.New("device: the attribute has no default: the application sets it")
 	// ErrNoValue is returned by Get for an attribute which has not been
 	// set.
 	ErrNoValue = errors.New("device: the attribute has no value")
@@ -134,6 +141,10 @@ type Cluster struct {
 	fields     map[im.AttributeID]command.Field
 	writers    map[im.AttributeID]WriteHandler
 	registered map[im.AttributeID]bool
+	persistent map[im.AttributeID]bool
+	// fabricRemoval reports whether the cluster removes the entries of a
+	// removed fabric from its fabric-scoped lists.
+	fabricRemoval bool
 }
 
 type clusterKey struct {
@@ -212,6 +223,9 @@ func (ep *Endpoint) addCluster(catalog *datamodel.Catalog, def datamodel.Cluster
 		fields:      map[im.AttributeID]command.Field{},
 		writers:     map[im.AttributeID]WriteHandler{},
 		registered:  map[im.AttributeID]bool{},
+		persistent:  map[im.AttributeID]bool{},
+
+		fabricRemoval: false,
 	}
 	key := clusterKey{endpoint: ep.id, cluster: def.ID}
 	d := ep.device
@@ -382,8 +396,8 @@ func (c *Cluster) field(a datamodel.Attribute) (command.Field, error) {
 	if err != nil {
 		return f, err
 	}
-	if f.FabricScoped || (f.Elem != nil && f.Elem.FabricScoped) {
-		return f, fmt.Errorf("%w: %s is fabric-scoped", ErrUnsupportedAttribute, a.Name)
+	if f.FabricScoped {
+		return f, fmt.Errorf("%w: %s is a fabric-scoped structure, not a list of them", ErrUnsupportedAttribute, a.Name)
 	}
 	c.mu.Lock()
 	c.fields[a.ID] = f
@@ -417,6 +431,9 @@ func (c *Cluster) set(a datamodel.Attribute, v any) error {
 		return err
 	}
 	normalized, err := normalize(f, v)
+	if err == nil && fabricScopedList(f) {
+		err = checkFabricIndexes(normalized)
+	}
 	if err != nil {
 		return fmt.Errorf("%w: %s %s: %w", ErrInvalidAttributeValue, c.def.Name, a.Name, err)
 	}
@@ -424,11 +441,15 @@ func (c *Cluster) set(a datamodel.Attribute, v any) error {
 	c.values[a.ID] = normalized
 	first := !c.registered[a.ID]
 	c.registered[a.ID] = true
+	persistent := c.persistent[a.ID]
 	c.mu.Unlock()
 	if first {
 		c.register(a, f)
 	}
 	c.ep.NotifyAttributeChanged(c.def.ID, a.ID)
+	if persistent {
+		return c.save(a, f, normalized)
+	}
 	return nil
 }
 
@@ -478,6 +499,22 @@ func (c *Cluster) get(a datamodel.Attribute) (any, error) {
 // writable.
 func (c *Cluster) register(a datamodel.Attribute, f command.Field) {
 	read := privilegeOf(a.Definition, "read", im.PrivilegeView)
+	if fabricScopedList(f) {
+		c.registerFabricScoped(a, f, read)
+	} else {
+		c.registerRead(a, f, read)
+	}
+	if !a.Writable {
+		return
+	}
+	write := privilegeOf(a.Definition, "write", im.DefaultWritePrivilege)
+	timed := a.Definition.Property("mustUseTimedWrite") == "true"
+	c.ep.HandleAttributeWrite(c.def.ID, a.ID, func(req *im.AttributeWriteRequest) im.Status {
+		return c.write(a, f, timed, req)
+	}, im.WithPrivilege(write))
+}
+
+func (c *Cluster) registerRead(a datamodel.Attribute, f command.Field, read im.Privilege) {
 	c.ep.HandleAttribute(c.def.ID, a.ID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
 		c.mu.Lock()
 		v := c.values[a.ID]
@@ -487,14 +524,6 @@ func (c *Cluster) register(a datamodel.Attribute, f command.Field) {
 		}
 		return im.StatusSuccess
 	}, im.WithPrivilege(read))
-	if !a.Writable {
-		return
-	}
-	write := privilegeOf(a.Definition, "write", im.DefaultWritePrivilege)
-	timed := a.Definition.Property("mustUseTimedWrite") == "true"
-	c.ep.HandleAttributeWrite(c.def.ID, a.ID, func(req *im.AttributeWriteRequest) im.Status {
-		return c.write(a, f, timed, req)
-	}, im.WithPrivilege(write))
 }
 
 // WriteHandler is told of a write of an attribute by a peer, with the
@@ -537,10 +566,18 @@ func (c *Cluster) write(a datamodel.Attribute, f command.Field, timed bool, req 
 	if err != nil {
 		return im.StatusInvalidDataType
 	}
-	if req.Append {
-		c.mu.Lock()
-		entries, _ := c.values[a.ID].([]any)
-		c.mu.Unlock()
+	c.mu.Lock()
+	old := c.values[a.ID]
+	persistent := c.persistent[a.ID]
+	c.mu.Unlock()
+	if fabricScopedList(f) {
+		fabric := c.ep.AccessingFabric(req.Session)
+		if fabric == 0 {
+			return im.StatusUnsupportedAccess
+		}
+		v = withFabricEntries(old, v, fabric, req.Append)
+	} else if req.Append {
+		entries, _ := old.([]any)
 		v = append(append([]any{}, entries...), v)
 	}
 	// Encoding checks the bounds Decode does not.
@@ -554,6 +591,11 @@ func (c *Cluster) write(a datamodel.Attribute, f command.Field, timed bool, req 
 	if h != nil {
 		if status := h(req, v); status != im.StatusSuccess {
 			return status
+		}
+	}
+	if persistent {
+		if err := c.save(a, f, v); err != nil {
+			return im.StatusFailure
 		}
 	}
 	c.mu.Lock()
@@ -656,4 +698,181 @@ func (c *Cluster) Problems() ([]conformance.Problem, error) {
 		}
 	}
 	return conformance.Check(c.def, in)
+}
+
+// SetPersistent makes an attribute nonvolatile, by name, such as
+// StartUpOnOff: it sets the value stored for it before, or initial when
+// none is stored, and stores the value each Set and write gives it from
+// then on, in the device's store when that is a store.AttributeStore (the
+// built-in one is), in memory only otherwise.
+func (c *Cluster) SetPersistent(name string, initial any) error {
+	a, err := c.attribute(name)
+	if err != nil {
+		return err
+	}
+	f, err := c.field(a)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.persistent[a.ID] = true
+	c.mu.Unlock()
+	if stored, ok := c.load(a, f); ok {
+		return c.set(a, stored)
+	}
+	return c.set(a, initial)
+}
+
+// attributeStore returns the store of the device's nonvolatile
+// attributes, if it has one.
+func (c *Cluster) attributeStore() (store.AttributeStore, bool) {
+	s, ok := c.ep.device.store.(store.AttributeStore)
+	return s, ok
+}
+
+// load returns the value stored for an attribute, if one is and it is
+// valid still; one which is not is logged and ignored.
+func (c *Cluster) load(a datamodel.Attribute, f command.Field) (any, bool) {
+	s, ok := c.attributeStore()
+	if !ok {
+		return nil, false
+	}
+	b, ok, err := s.LoadAttribute(uint16(c.ep.id), uint32(c.def.ID), uint32(a.ID))
+	if err != nil || !ok {
+		if err != nil {
+			log.Warnf("device: %s %s: %v", c.def.Name, a.Name, err)
+		}
+		return nil, false
+	}
+	dec := tlv.NewDecoderWithBytes(b)
+	if !dec.Next() {
+		log.Warnf("device: %s %s: the stored value is empty", c.def.Name, a.Name)
+		return nil, false
+	}
+	v, err := f.Decode(dec, dec.Element())
+	if err == nil {
+		v, err = normalize(f, v)
+	}
+	if err != nil {
+		log.Warnf("device: %s %s: the stored value is ignored: %v", c.def.Name, a.Name, err)
+		return nil, false
+	}
+	return v, true
+}
+
+// save stores the value of a nonvolatile attribute.
+func (c *Cluster) save(a datamodel.Attribute, f command.Field, v any) error {
+	s, ok := c.attributeStore()
+	if !ok {
+		return nil
+	}
+	enc := tlv.NewEncoder()
+	if err := f.EncodeValue(enc, tlv.NewAnonymousTag(), v); err != nil {
+		return err
+	}
+	if err := s.SaveAttribute(uint16(c.ep.id), uint32(c.def.ID), uint32(a.ID), enc.Bytes()); err != nil {
+		return fmt.Errorf("device: %s %s: %w", c.def.Name, a.Name, err)
+	}
+	return nil
+}
+
+// SetDefaults sets each attribute the cluster's conformance makes
+// mandatory with its features, and which has no value yet, to the default
+// the catalog gives it, or otherwise to null if it is nullable, to the
+// least value its type and constraints take, an empty list, or a
+// structure of such members. It returns ErrNoDefault for those which have
+// none, such as the SupportedModes of a Mode cluster, which the
+// application sets.
+func (c *Cluster) SetDefaults() error {
+	ctx, err := c.allowedContext()
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, a := range c.def.Attributes {
+		if firstGlobalAttribute <= a.ID {
+			continue
+		}
+		c.mu.Lock()
+		_, has := c.values[a.ID]
+		c.mu.Unlock()
+		if has {
+			continue
+		}
+		r, err := conformance.Evaluate(a.Definition, ctx)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if r.Kind != conformance.Mandatory {
+			continue
+		}
+		f, err := c.field(a)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if err := c.set(a, defaultValue(a.Definition, f)); err != nil {
+			errs = append(errs, fmt.Errorf("%w: %w", ErrNoDefault, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// defaultValue returns the default of an attribute: the catalog's, if it
+// is valid, or the zero value of its field.
+func defaultValue(def datamodel.Element, f command.Field) any {
+	if d := def.Property("default"); d != "" {
+		if _, err := normalize(f, d); err == nil {
+			return d
+		}
+	}
+	if f.Nullable {
+		return nil
+	}
+	return zeroValue(f)
+}
+
+// zeroValue returns the least value a field takes.
+func zeroValue(f command.Field) any {
+	switch f.Kind {
+	case command.KindBool:
+		return false
+	case command.KindUnsigned:
+		return f.UMin
+	case command.KindSigned:
+		if f.Min < 0 && 0 <= f.Max {
+			return int64(0)
+		}
+		return f.Min
+	case command.KindFloat:
+		return float64(0)
+	case command.KindEnum:
+		if len(f.Choices) != 0 {
+			return f.Choices[0].Value
+		}
+		return uint64(0)
+	case command.KindBitmap:
+		return uint64(0)
+	case command.KindString:
+		return ""
+	case command.KindOctets:
+		return []byte{}
+	case command.KindList:
+		return []any{}
+	case command.KindStruct:
+		members := Fields{}
+		for _, m := range f.Members {
+			if m.Optional {
+				continue
+			}
+			if m.Nullable {
+				members[m.Name] = nil
+			} else {
+				members[m.Name] = zeroValue(m)
+			}
+		}
+		return members
+	}
+	return nil
 }

@@ -212,6 +212,9 @@ func TestAFabricScopedListAttribute(t *testing.T) {
 	if !ok || fabric.ID != fabricIndexFieldID || !fabric.Optional {
 		t.Fatalf("FabricIndex = %+v, %v", fabric, ok)
 	}
+	if privilege, _ := acl.Elem.member("Privilege"); !privilege.FabricSensitive || fabric.FabricSensitive {
+		t.Fatalf("Privilege = %+v", privilege)
+	}
 	entry := map[string]any{"Privilege": "Administer", "AuthMode": "CASE", "Subjects": []uint64{0x1122}, "Targets": nil}
 	got := roundTrip(t, acl, []any{entry})
 	e := got.([]any)[0].(map[string]any)

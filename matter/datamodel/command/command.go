@@ -140,6 +140,10 @@ type Field struct {
 	// gives it the FabricIndex member (Matter Core 7.13.6); a value to
 	// encode may leave it out.
 	FabricScoped bool
+	// FabricSensitive reports whether a member of a fabric-scoped
+	// structure is fabric-sensitive: a read by another fabric does not see
+	// it (Matter Core 7.13.7).
+	FabricSensitive bool
 }
 
 // Schema describes a command request and its fields, in the order of
@@ -371,6 +375,9 @@ func newFieldAt(catalog *datamodel.Catalog, clusterID im.ClusterID, arg datamode
 		return f, fmt.Errorf("%s: %w", f.Name, err)
 	}
 	if f.Optional, err = boolProperty(arg, "optional"); err != nil {
+		return f, fmt.Errorf("%s: %w", f.Name, err)
+	}
+	if f.FabricSensitive, err = boolProperty(arg, "isFabricSensitive"); err != nil {
 		return f, fmt.Errorf("%s: %w", f.Name, err)
 	}
 	array, err := boolProperty(arg, "array")
