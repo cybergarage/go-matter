@@ -115,6 +115,9 @@ type operationalCredentials struct {
 	now         func() time.Time
 	// lookup tells the fabric a session accesses the device on.
 	lookup sessionLookup
+	// events emits the events of the fabrics and their ACLs: Leave, and
+	// AccessControlEntryChanged.
+	events *im.Server
 	// onFabricRemoved is called, once RemoveFabric's response is sent,
 	// with the fabric it removed.
 	onFabricRemoved func(fabricIndex uint8)
@@ -147,6 +150,7 @@ func newOperationalCredentials(s store.DeviceStore, fs *failSafe, attestation cr
 		epoch:       0,
 
 		lookup:          nil,
+		events:          nil,
 		onFabricRemoved: nil,
 		onFabricAdded:   nil,
 		onFabricUpdated: nil,
@@ -556,6 +560,9 @@ func (oc *operationalCredentials) addNOC(req *im.CommandRequest) im.CommandResul
 	}
 	oc.addedFabric = index
 	oc.failSafe.addFabric(index)
+	// The administrator's entry is the ACL's first, which the
+	// commissioner added over PASE (9.10.7.1).
+	emitACLChanges(oc.events, index, aclAdmin{nodeID: 0, overCASE: false, passcodeID: 0}, nil, []store.ACLEntry{adminACLEntry(args.caseAdminSubject)})
 	if oc.onFabricAdded != nil {
 		oc.onFabricAdded(req.Session, index)
 	}
@@ -683,6 +690,17 @@ func freeFabricIndex(fabrics []store.DeviceFabricRecord) (uint8, bool) {
 	return index, true
 }
 
+// adminACLEntry is the entry AddNOC gives the administrator: Administer
+// over CASE (11.18.6.8).
+func adminACLEntry(caseAdminSubject uint64) store.ACLEntry {
+	return store.ACLEntry{
+		Privilege: store.PrivilegeAdminister,
+		AuthMode:  store.AuthModeCASE,
+		Subjects:  []uint64{caseAdminSubject},
+		Targets:   nil,
+	}
+}
+
 func (oc *operationalCredentials) writeFabric(tx store.DeviceStoreTx, index uint8, noc, icac *credentials.OperationalCertificate, args addNOCRequest) error {
 	key, err := x509.MarshalECPrivateKey(oc.pendingKey)
 	if err != nil {
@@ -707,14 +725,7 @@ func (oc *operationalCredentials) writeFabric(tx store.DeviceStoreTx, index uint
 	if err := tx.SaveDeviceFabric(rec); err != nil {
 		return err
 	}
-	// The administrator gets an Administer entry over CASE (11.18.6.8).
-	admin := store.ACLEntry{
-		Privilege: store.PrivilegeAdminister,
-		AuthMode:  store.AuthModeCASE,
-		Subjects:  []uint64{args.caseAdminSubject},
-		Targets:   nil,
-	}
-	if err := tx.SaveACL(index, []store.ACLEntry{admin}); err != nil {
+	if err := tx.SaveACL(index, []store.ACLEntry{adminACLEntry(args.caseAdminSubject)}); err != nil {
 		return err
 	}
 	// The IPK is the fabric's group key set 0 (4.16.2.2).
@@ -943,6 +954,8 @@ func (oc *operationalCredentials) removeFabric(req *im.CommandRequest) im.Comman
 	} else if !ok {
 		return nocResponse(NOCStatusInvalidFabricIndex, 0)
 	}
+	// The device tells it leaves the fabric before it does (11.1.6.3).
+	emitLeave(oc.events, fabricIndex)
 	if err := oc.store.RemoveDeviceFabric(fabricIndex); err != nil {
 		log.Errorf("device: RemoveFabric %d: %v", fabricIndex, err)
 		return im.CommandStatus(im.StatusFailure)

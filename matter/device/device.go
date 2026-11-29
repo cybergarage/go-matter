@@ -291,7 +291,10 @@ type Device struct {
 	store       store.DeviceStore
 	attestation credentials.AttestationProvider
 	imServer    *im.Server
-	failSafe    *failSafe
+	// bootReason is why the device booted (WithBootReason).
+	bootReason BootReason
+	basicInfo  *basicInformation
+	failSafe   *failSafe
 
 	supportedFabrics uint8
 
@@ -418,8 +421,10 @@ func New(opts ...Option) (*Device, error) {
 	gc.register(d.imServer)
 	bi := newBasicInformation(d.service.VendorID, d.service.ProductID, d.service.DeviceName, d.service.Hostname)
 	bi.register(d.imServer)
+	d.basicInfo = bi
 	d.opCreds = newOperationalCredentials(d.store, d.failSafe, d.attestation, d.supportedFabrics)
 	d.opCreds.lookup = d.lookupSession
+	d.opCreds.events = d.imServer
 	d.opCreds.onFabricRemoved = d.fabricRemoved
 	d.imServer.SetAccessChecker(d.checkAccess)
 	d.opCreds.onFabricAdded = func(sec im.SecureSession, fabricIndex uint8) {
@@ -440,6 +445,7 @@ func New(opts ...Option) (*Device, error) {
 	(&administratorCommissioning{device: d}).register(d.imServer)
 	d.descriptors = newDescriptors(d.imServer)
 	d.descriptors.add(rootEndpoint, RootNodeDeviceType)
+	d.registerEvents()
 	return d, nil
 }
 
@@ -540,6 +546,8 @@ func (d *Device) Start() error {
 		}
 	}
 	d.diagnostics.boot(d.store)
+	d.numberEvents()
+	d.emitBootEvents(d.basicInfo.softwareVersion)
 	d.groups.start()
 	d.conn = conn
 	d.ctx, d.cancel = context.WithCancel(context.Background())
@@ -627,6 +635,8 @@ func (d *Device) Stop() error {
 		return nil
 	}
 	d.conn = nil
+	// 11.1.6.2. ShutDown: the device is stopping, as far as it can tell.
+	d.emitEvent(BasicInformationClusterID, shutDownEventID, im.EventPriorityCritical, nil)
 	d.cancel()
 	d.window.open = false
 	d.window.commissioner = nil
