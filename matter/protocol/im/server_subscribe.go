@@ -37,6 +37,8 @@ type subscribeRequest struct {
 	minIntervalFloor  time.Duration
 	maxIntervalCeil   time.Duration
 	paths             []requestedPath
+	eventPaths        []eventRequestPath
+	eventMin          uint64
 	fabricFiltered    bool
 }
 
@@ -62,19 +64,16 @@ func decodeSubscribeRequest(body []byte) (subscribeRequest, error) {
 			v, _ := elem.Unsigned()
 			req.maxIntervalCeil = time.Duration(v) * time.Second
 		case tag == 3 && elem.Type().IsArray():
-			for dec.Next() {
-				pathElem := dec.Element()
-				if pathElem.Type().IsEndOfContainer() {
-					break
-				}
-				if !pathElem.Type().IsContainer() {
-					return req, errors.New("attribute-path-IB is not a list")
-				}
-				p, err := decodeAttributePathIB(dec)
-				if err != nil {
-					return req, err
-				}
-				req.paths = append(req.paths, p)
+			if req.paths, err = decodeAttributeRequests(dec); err != nil {
+				return req, err
+			}
+		case tag == 4 && elem.Type().IsArray():
+			if req.eventPaths, err = decodeEventRequests(dec); err != nil {
+				return req, err
+			}
+		case tag == 5 && elem.Type().IsArray():
+			if req.eventMin, err = decodeEventFilters(dec); err != nil {
+				return req, err
 			}
 		case tag == 7 && !elem.Type().IsContainer():
 			req.fabricFiltered, _ = elem.Bool()
@@ -103,12 +102,18 @@ type subscription struct {
 	server         *Server
 	sess           SecureSession
 	paths          []requestedPath
+	eventPaths     []eventRequestPath
 	fabricFiltered bool
 	minInterval    time.Duration
 	maxInterval    time.Duration
 
 	mutex sync.Mutex
 	dirty map[AttributePath]bool
+	// nextEvent is the number of the first event not reported yet.
+	nextEvent uint64
+	// urgent is set when an event the subscription asked for as urgent
+	// was emitted, which is reported without waiting for minInterval.
+	urgent bool
 	// exchange is the exchange of the latest report.
 	exchange message.ExchangeID
 	// priming holds the chunks of the priming report not sent yet; the
@@ -180,11 +185,14 @@ func (s *Server) serveSubscribe(sess SecureSession, exchange message.ExchangeID,
 		server:         s,
 		sess:           sess,
 		paths:          req.paths,
+		eventPaths:     req.eventPaths,
 		fabricFiltered: req.fabricFiltered,
 		minInterval:    req.minIntervalFloor,
 		maxInterval:    maxInterval,
 		mutex:          sync.Mutex{},
 		dirty:          map[AttributePath]bool{},
+		nextEvent:      0,
+		urgent:         false,
 		exchange:       exchange,
 		priming:        nil,
 		acks:           make(chan uint8, 1),
@@ -192,7 +200,12 @@ func (s *Server) serveSubscribe(sess SecureSession, exchange message.ExchangeID,
 		done:           make(chan struct{}),
 		once:           sync.Once{},
 	}
-	chunks, err := encodeReportData(s.readReports(sess, req.paths, req.fabricFiltered, nil), &sub.id, false)
+	events, nextEvent, err := s.eventReports(sess, req.eventPaths, req.eventMin, true)
+	if err != nil {
+		return err
+	}
+	sub.nextEvent = nextEvent
+	chunks, err := encodeReportData(s.readReports(sess, req.paths, req.fabricFiltered, nil), events, &sub.id, false)
 	if err != nil {
 		return err
 	}
@@ -272,6 +285,28 @@ func (s *Server) serveStatusResponse(sess SecureSession, exchange message.Exchan
 	}
 	go sub.run()
 	return nil
+}
+
+// eventEmitted wakes the subscription when it asked for the events of
+// path: at once when it asked for them as urgent (8.5).
+func (sub *subscription) eventEmitted(path EventPath) {
+	requested, urgent := false, false
+	for _, p := range sub.eventPaths {
+		if p.matches(path) {
+			requested = true
+			urgent = urgent || p.urgent
+		}
+	}
+	if !requested {
+		return
+	}
+	sub.mutex.Lock()
+	sub.urgent = sub.urgent || urgent
+	sub.mutex.Unlock()
+	select {
+	case sub.wake <- struct{}{}:
+	default:
+	}
 }
 
 // ackReport passes the status of a StatusResponse to the active
@@ -369,7 +404,10 @@ func (sub *subscription) run() {
 			return
 		case <-keepAlive.C:
 		case <-sub.wake:
-			if wait := time.Until(last.Add(sub.minInterval)); 0 < wait {
+			sub.mutex.Lock()
+			urgent := sub.urgent
+			sub.mutex.Unlock()
+			if wait := time.Until(last.Add(sub.minInterval)); 0 < wait && !urgent {
 				select {
 				case <-sub.done:
 					return
@@ -380,6 +418,7 @@ func (sub *subscription) run() {
 		sub.mutex.Lock()
 		dirty := sub.dirty
 		sub.dirty = map[AttributePath]bool{}
+		sub.urgent = false
 		sub.mutex.Unlock()
 		if err := sub.report(dirty); err != nil {
 			if errors.Is(err, errSubscriptionEnded) {
@@ -400,15 +439,23 @@ func (sub *subscription) run() {
 	}
 }
 
-// report sends a ReportData of the changed attributes on a new exchange,
-// in chunks when they do not fit one message: it sends a chunk after the
-// peer acknowledges the one before with a StatusResponse (8.4.3.4).
+// report sends a ReportData of the changed attributes and the events
+// emitted since the last report on a new exchange, in chunks when they do
+// not fit one message: it sends a chunk after the peer acknowledges the
+// one before with a StatusResponse (8.4.3.4).
 func (sub *subscription) report(dirty map[AttributePath]bool) error {
 	var reports []attributeReport
 	if 0 < len(dirty) {
 		reports = sub.server.readReports(sub.sess, sub.paths, sub.fabricFiltered, func(ap AttributePath) bool { return dirty[ap] })
 	}
-	chunks, err := encodeReportData(reports, &sub.id, false)
+	sub.mutex.Lock()
+	eventMin := sub.nextEvent
+	sub.mutex.Unlock()
+	events, nextEvent, err := sub.server.eventReports(sub.sess, sub.eventPaths, eventMin, false)
+	if err != nil {
+		return err
+	}
+	chunks, err := encodeReportData(reports, events, &sub.id, false)
 	if err != nil {
 		return err
 	}
@@ -439,6 +486,9 @@ func (sub *subscription) report(dirty map[AttributePath]bool) error {
 			return errors.New("no StatusResponse to a chunk of a report")
 		}
 	}
+	sub.mutex.Lock()
+	sub.nextEvent = nextEvent
+	sub.mutex.Unlock()
 	return nil
 }
 

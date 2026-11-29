@@ -245,15 +245,23 @@ func (p requestedPath) concretePath() AttributePath {
 	return ap
 }
 
+// readRequest is a ReadRequestMessage (10.7.2).
+type readRequest struct {
+	paths          []requestedPath
+	eventPaths     []eventRequestPath
+	eventMin       uint64
+	fabricFiltered bool
+}
+
 // decodeReadRequest decodes a ReadRequestMessage (10.7.2): its attribute
-// paths and whether it is fabric-filtered.
-func decodeReadRequest(body []byte) ([]requestedPath, bool, error) {
+// and event paths, the EventMin of its event filters, and whether it is
+// fabric-filtered.
+func decodeReadRequest(body []byte) (readRequest, error) {
+	req := readRequest{paths: nil, eventPaths: nil, eventMin: 0, fabricFiltered: false}
 	dec, err := openTopLevel(body)
 	if err != nil {
-		return nil, false, err
+		return req, err
 	}
-	var paths []requestedPath
-	fabricFiltered := false
 	for dec.Next() {
 		elem := dec.Element()
 		if elem.Type().IsEndOfContainer() {
@@ -262,29 +270,47 @@ func decodeReadRequest(body []byte) ([]requestedPath, bool, error) {
 		tag, _ := contextNumber(elem)
 		switch {
 		case tag == 0 && elem.Type().IsArray():
-			for dec.Next() {
-				pathElem := dec.Element()
-				if pathElem.Type().IsEndOfContainer() {
-					break
-				}
-				if !pathElem.Type().IsContainer() {
-					return nil, false, errors.New("attribute-path-IB is not a list")
-				}
-				p, err := decodeAttributePathIB(dec)
-				if err != nil {
-					return nil, false, err
-				}
-				paths = append(paths, p)
+			if req.paths, err = decodeAttributeRequests(dec); err != nil {
+				return req, err
+			}
+		case tag == 1 && elem.Type().IsArray():
+			if req.eventPaths, err = decodeEventRequests(dec); err != nil {
+				return req, err
+			}
+		case tag == 2 && elem.Type().IsArray():
+			if req.eventMin, err = decodeEventFilters(dec); err != nil {
+				return req, err
 			}
 		case tag == readRequestFabricFilteredTag && !elem.Type().IsContainer():
-			fabricFiltered, _ = elem.Bool()
+			req.fabricFiltered, _ = elem.Bool()
 		case elem.Type().IsContainer():
 			if err := skipContainer(dec); err != nil {
-				return nil, false, err
+				return req, err
 			}
 		}
 	}
-	return paths, fabricFiltered, dec.Error()
+	return req, dec.Error()
+}
+
+// decodeAttributeRequests decodes an array of AttributePathIB the decoder
+// has just entered.
+func decodeAttributeRequests(dec tlv.Decoder) ([]requestedPath, error) {
+	var paths []requestedPath
+	for dec.Next() {
+		pathElem := dec.Element()
+		if pathElem.Type().IsEndOfContainer() {
+			return paths, nil
+		}
+		if !pathElem.Type().IsContainer() {
+			return nil, errors.New("attribute-path-IB is not a list")
+		}
+		p, err := decodeAttributePathIB(dec)
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, p)
+	}
+	return nil, errors.New("unterminated attribute-requests")
 }
 
 // readRequestFabricFilteredTag is the tag of a ReadRequestMessage's

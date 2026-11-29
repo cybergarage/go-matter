@@ -39,14 +39,15 @@ const (
 	maxIMPayloadSize          = ipv6MinimumMTU - ipv6UDPHeadersSize - maxMessageHeaderSize - maxProtocolHeaderSize - messageIntegrityCheckSize
 
 	// reportDataOverhead bounds what a ReportDataMessage adds around its
-	// AttributeReportIBs: the structure, the subscription ID, the
-	// attribute-reports array, MoreChunkedMessages, SuppressResponse and
-	// the Interaction Model revision.
-	reportDataOverhead = 24
+	// AttributeReportIBs and EventReportIBs: the structure, the
+	// subscription ID, the attribute-reports and event-reports arrays,
+	// MoreChunkedMessages, SuppressResponse and the Interaction Model
+	// revision.
+	reportDataOverhead = 28
 )
 
-// maxReportIBsSize is how many bytes of AttributeReportIBs one
-// ReportDataMessage carries. It is a variable for the tests.
+// maxReportIBsSize is how many bytes of AttributeReportIBs and
+// EventReportIBs one ReportDataMessage carries. It is a variable for the tests.
 var maxReportIBsSize = maxIMPayloadSize - reportDataOverhead
 
 // chunkAckTimeout is how long a subscription waits for the
@@ -266,22 +267,32 @@ func encodeAttributeReport(r attributeReport) (encodedReport, error) {
 	return report, nil
 }
 
-// packReportChunks reads the reports and groups their AttributeReportIBs
-// into chunks of at most maxReportIBsSize bytes, in order (8.4.3.4). An
-// attribute goes whole into a chunk when it fits one, and a list which
-// does not is split across chunks. A single item larger than a chunk goes
-// alone, and may not be delivered. There is at least one chunk, which may
-// be empty.
-func packReportChunks(reports []attributeReport) ([][][]byte, error) {
-	chunks := [][][]byte{}
-	var current [][]byte
+// reportChunk is what one ReportDataMessage of a report carries.
+type reportChunk struct {
+	attributes [][]byte
+	events     [][]byte
+}
+
+// packReportChunks reads the reports and groups their AttributeReportIBs,
+// and then the events' EventReportIBs, into chunks of at most
+// maxReportIBsSize bytes, in order (8.4.3.4). An attribute goes whole into
+// a chunk when it fits one, and a list which does not is split across
+// chunks. A single item larger than a chunk goes alone, and may not be
+// delivered. There is at least one chunk, which may be empty.
+func packReportChunks(reports []attributeReport, events [][]byte) ([]reportChunk, error) {
+	chunks := []reportChunk{}
+	current := reportChunk{attributes: nil, events: nil}
 	size := 0
-	add := func(ib []byte) {
-		if 0 < len(current) && maxReportIBsSize < size+len(ib) {
+	add := func(ib []byte, event bool) {
+		if (0 < len(current.attributes) || 0 < len(current.events)) && maxReportIBsSize < size+len(ib) {
 			chunks = append(chunks, current)
-			current, size = nil, 0
+			current, size = reportChunk{attributes: nil, events: nil}, 0
 		}
-		current = append(current, ib)
+		if event {
+			current.events = append(current.events, ib)
+		} else {
+			current.attributes = append(current.attributes, ib)
+		}
 		size += len(ib)
 	}
 	for _, r := range reports {
@@ -290,30 +301,42 @@ func packReportChunks(reports []attributeReport) ([][][]byte, error) {
 			return nil, err
 		}
 		if len(encoded.whole) <= maxReportIBsSize || encoded.parts == nil {
-			add(encoded.whole)
+			add(encoded.whole, false)
 			continue
 		}
 		for _, part := range encoded.parts {
-			add(part)
+			add(part, false)
 		}
+	}
+	for _, ib := range events {
+		add(ib, true)
 	}
 	return append(chunks, current), nil
 }
 
-// encodeReportDataChunk encodes a ReportDataMessage (10.7.3) of ibs, the
-// AttributeReportIBs of one chunk.
-func encodeReportDataChunk(ibs [][]byte, subscriptionID *uint32, moreChunks bool, suppressResponse bool) ([]byte, error) {
+// encodeReportDataChunk encodes a ReportDataMessage (10.7.3) of the
+// AttributeReportIBs and EventReportIBs of one chunk.
+func encodeReportDataChunk(chunk reportChunk, subscriptionID *uint32, moreChunks bool, suppressResponse bool) ([]byte, error) {
 	enc := tlv.NewEncoder()
 	enc.BeginStructure(tlv.NewAnonymousTag())
 	if subscriptionID != nil {
 		enc.PutUnsigned4(tlv.NewContextTag(0), *subscriptionID)
 	}
 	enc.BeginArray(tlv.NewContextTag(1)) // attribute-reports
-	for _, ib := range ibs {
+	for _, ib := range chunk.attributes {
 		enc.Raw(ib)
 	}
 	if err := enc.EndContainer(); err != nil { // attribute-reports
 		return nil, err
+	}
+	if 0 < len(chunk.events) {
+		enc.BeginArray(tlv.NewContextTag(2)) // event-reports
+		for _, ib := range chunk.events {
+			enc.Raw(ib)
+		}
+		if err := enc.EndContainer(); err != nil { // event-reports
+			return nil, err
+		}
 	}
 	if moreChunks {
 		enc.PutBool(tlv.NewContextTag(3), true) // more-chunked-messages
@@ -328,20 +351,21 @@ func encodeReportDataChunk(ibs [][]byte, subscriptionID *uint32, moreChunks bool
 	return enc.Bytes(), nil
 }
 
-// encodeReportData encodes the reports as the ReportDataMessages of a
-// report (8.4.3.4): every chunk but the last sets MoreChunkedMessages,
-// and the peer acknowledges it with a StatusResponse before the next.
-// The last chunk of a Read sets SuppressResponse (readResponse); the
-// chunks of a subscription's report do not, as the peer answers each.
-func encodeReportData(reports []attributeReport, subscriptionID *uint32, readResponse bool) ([][]byte, error) {
-	chunks, err := packReportChunks(reports)
+// encodeReportData encodes the reports and the events' EventReportIBs as
+// the ReportDataMessages of a report (8.4.3.4): every chunk but the last
+// sets MoreChunkedMessages, and the peer acknowledges it with a
+// StatusResponse before the next. The last chunk of a Read sets
+// SuppressResponse (readResponse); the chunks of a subscription's report
+// do not, as the peer answers each.
+func encodeReportData(reports []attributeReport, events [][]byte, subscriptionID *uint32, readResponse bool) ([][]byte, error) {
+	chunks, err := packReportChunks(reports, events)
 	if err != nil {
 		return nil, err
 	}
 	payloads := make([][]byte, 0, len(chunks))
-	for i, ibs := range chunks {
+	for i, chunk := range chunks {
 		last := i == len(chunks)-1
-		payload, err := encodeReportDataChunk(ibs, subscriptionID, !last, readResponse && last)
+		payload, err := encodeReportDataChunk(chunk, subscriptionID, !last, readResponse && last)
 		if err != nil {
 			return nil, err
 		}
