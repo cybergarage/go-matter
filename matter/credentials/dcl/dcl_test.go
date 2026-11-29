@@ -70,11 +70,12 @@ func fakeLedger(t *testing.T, paas, cds []*x509.Certificate) *httptest.Server {
 		byPath["/dcl/pki/certificates/"+subject+"/"+keyID] = c
 		return map[string]string{"subject": subject, "subjectKeyId": keyID}
 	}
-	roots := []map[string]string{{"subject": matterCertificationCASubject, "subjectKeyId": matterCertificationCAKeyID}}
+	roots := make([]map[string]string, 0, 1+len(paas))
+	roots = append(roots, map[string]string{"subject": matterCertificationCASubject, "subjectKeyId": matterCertificationCAKeyID})
 	for _, c := range paas {
 		roots = append(roots, id(c))
 	}
-	var children []map[string]string
+	children := make([]map[string]string, 0, len(cds))
 	for _, c := range cds {
 		children = append(children, id(c))
 	}
@@ -136,7 +137,8 @@ func TestWriteCertificatesReplacesTheDERFiles(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("keep"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	certs := []*x509.Certificate{newRoot(t, "A", 1), newRoot(t, "B", 2)}
+	certs := make([]*x509.Certificate, 0, 3)
+	certs = append(certs, newRoot(t, "A", 1), newRoot(t, "B", 2))
 	if err := WriteCertificates(dir, append(certs, certs[0])); err != nil {
 		t.Fatal(err)
 	}

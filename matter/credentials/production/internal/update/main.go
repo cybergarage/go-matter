@@ -85,7 +85,7 @@ func run(out, url, paaDir, cdDir string) error {
 	if err := dcl.WriteCertificates(filepath.Join(out, "cd"), cds); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(out, "SOURCE"), []byte(source+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(out, "SOURCE"), []byte(source+"\n"), 0o644); err != nil { //nolint:gosec // checked in with the certificates
 		return fmt.Errorf("update: %w", err)
 	}
 	fmt.Printf("%d PAAs, %d CD signing certificates from %s\n", len(paas), len(cds), source)

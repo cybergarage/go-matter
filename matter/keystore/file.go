@@ -362,7 +362,7 @@ func (s *FileKeyStore) open(name string, block *pem.Block) ([]byte, error) {
 // crafted file from taking the memory or the time of the process.
 func parseScryptParams(s string) (int, int, int, error) {
 	values := map[string]int{}
-	for _, field := range strings.Split(s, ",") {
+	for field := range strings.SplitSeq(s, ",") {
 		k, v, ok := strings.Cut(field, "=")
 		if !ok {
 			return 0, 0, 0, errors.New("invalid scrypt parameters")

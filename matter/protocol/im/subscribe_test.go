@@ -350,7 +350,7 @@ func TestReportChunksJoinListItems(t *testing.T) {
 	if r.Path != (AttributePath{Endpoint: 1, Cluster: 0x001D, Attribute: 0x0003}) || !r.HasDataVersion || r.DataVersion != 9 {
 		t.Fatalf("report = %+v", r)
 	}
-	var got []uint64
+	got := make([]uint64, 0, len(r.Value.Children))
 	for _, c := range r.Value.Children {
 		v, _ := c.Element.Unsigned()
 		got = append(got, v)
@@ -479,13 +479,11 @@ func TestExchangeMuxAllocatesSequentialExchangeIDs(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make(chan error, 16)
 	for range 16 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			if _, err := ReadBoolAttribute(mux, onOffPath.Endpoint, onOffPath.Cluster, onOffPath.Attribute); err != nil {
 				errs <- err
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)

@@ -17,6 +17,7 @@ package im
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"sync"
 	"time"
@@ -331,9 +332,7 @@ func (s *Server) eventReports(sess SecureSession, paths []eventRequestPath, even
 		}
 	}
 	declared := make(map[EventPath]Privilege, len(l.declared))
-	for p, privilege := range l.declared {
-		declared[p] = privilege
-	}
+	maps.Copy(declared, l.declared)
 	fabricOf := l.fabricOf
 	l.mutex.Unlock()
 	sort.Slice(records, func(i, j int) bool { return records[i].number < records[j].number })

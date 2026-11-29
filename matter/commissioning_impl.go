@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -810,8 +811,7 @@ func selectReachableOperationalNode(nodes []mdnspkg.CommissionableNode, serviceI
 }
 
 func selectOperationalNodeWith(nodes []mdnspkg.CommissionableNode, serviceInstance string, addresses func(mdnspkg.CommissionableNode) []net.IP) (mdnspkg.CommissionableNode, bool) {
-	for i := len(nodes) - 1; i >= 0; i-- {
-		node := nodes[i]
+	for _, node := range slices.Backward(nodes) {
 		if named, ok := node.(interface{ Name() string }); ok && serviceInstance != "" {
 			if !isOperationalServiceName(named.Name(), serviceInstance) {
 				continue

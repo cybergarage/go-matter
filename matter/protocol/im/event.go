@@ -207,11 +207,11 @@ func decodeEventReportIB(r *AttributeValue) (EventReport, error) {
 	}
 	e.Path = path
 	if e.EventNumber, err = valueUnsigned(valueField(dataIB, tagEventDataEventNumber), 1<<64-1); err != nil {
-		return e, fmt.Errorf("EventNumber: %w", err)
+		return e, fmt.Errorf("event number: %w", err)
 	}
 	priority, err := valueUnsigned(valueField(dataIB, tagEventDataPriority), uint64(EventPriorityCritical))
 	if err != nil {
-		return e, fmt.Errorf("Priority: %w", err)
+		return e, fmt.Errorf("priority: %w", err)
 	}
 	e.Priority = EventPriority(priority)
 	if err := decodeEventTimestamp(dataIB, &e); err != nil {

@@ -23,13 +23,13 @@ import (
 
 // The events of the root node's clusters.
 const (
-	// 11.1.6. Basic Information Events
+	// 11.1.6. Basic Information Events.
 	startUpEventID  im.EventID = 0x00
 	shutDownEventID im.EventID = 0x01
 	leaveEventID    im.EventID = 0x02
-	// 11.12.8. General Diagnostics Events
+	// 11.12.8. General Diagnostics Events.
 	bootReasonEventID im.EventID = 0x03
-	// 9.10.7. Access Control Events
+	// 9.10.7. Access Control Events.
 	accessControlEntryChangedEventID im.EventID = 0x00
 )
 
