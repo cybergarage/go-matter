@@ -104,11 +104,31 @@ resp, err := node.Invoke(ctx, endpoint, schema.ClusterID, schema.CommandID, fiel
 A value is given in its Go type or as text, so the same call serves a command line
 (`matterctl any invoke --field Level=127`) and a decoded JSON body. Checked are the
 width of the type, the declared `min`/`max` and length bounds, the values of an
-enumeration, the bits of a bitmap, nullability and mandatory fields. Lists,
-structures and floating point fields are described as unsupported and refuse a
-value. `Schema.Timed` says that the command needs a timed invoke; conformance and
-access privileges are not evaluated, and a command which encodes may still be
-absent from a node's AcceptedCommandList.
+enumeration, the bits of a bitmap, nullability and mandatory fields. Every type of
+the catalog is supported: a list is given as a slice, a structure as a
+`map[string]any` of its members by name, a float as a number, nested to eight
+levels; a fabric-scoped structure has the implicit optional FabricIndex member (254).
+`Schema.Timed` says that the command needs a timed invoke; conformance and access
+privileges are not evaluated, and a command which encodes may still be absent from
+a node's AcceptedCommandList.
+
+The same fields describe the other elements of a cluster, and decode as well as
+encode:
+
+```go
+acl, _ := command.AttributeField(catalog, 0x001F, 0x0000) // Access Control ACL
+_ = acl.EncodeValue(enc, tlv.NewAnonymousTag(), []any{entry})
+value, err := acl.Decode(dec, dec.Element()) // []any of map[string]any
+
+changed, _ := command.EventField(catalog, 0x001F, 0x00)   // AccessControlEntryChanged
+added, _ := command.NewResponse(catalog, 0x0004, 0x00)    // Groups AddGroupResponse
+values, err := added.Decode(dec, dec.Element())           // map[string]any
+```
+
+A decoded value is `nil` for null, a `bool`, a `uint64` for an unsigned integer,
+an enumeration or a bitmap, an `int64`, a `float64`, a `string`, a `[]byte`, a
+`[]any` or a `map[string]any`; a structure member the catalog does not define is
+skipped. Every attribute, event and command of the 157 clusters builds a field.
 
 ## Conformance
 

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"reflect"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -23,8 +25,14 @@ type value struct {
 	boolean  bool
 	unsigned uint64
 	signed   int64
+	float    float64
 	text     string
 	octets   []byte
+	// entries are the entries of a list.
+	entries []value
+	// members are the members of a structure, by ID; one which is left out
+	// is not there.
+	members map[uint8]value
 }
 
 // Encode validates the values, keyed by field name, and returns the
@@ -40,6 +48,10 @@ type value struct {
 //   - KindBitmap: a number, or names of Choices joined with "|" or ","
 //   - KindString: a string
 //   - KindOctets: a []byte, or hexadecimal text
+//   - KindFloat: a number, or numeric text
+//   - KindList: a slice of values of the entries' kind
+//   - KindStruct: a map[string]any of member names to values; FabricIndex
+//     may be left out of a fabric-scoped structure
 //
 // Every mandatory field needs a value. An optional field without a value is
 // left out. Field names are matched ignoring case.
@@ -66,11 +78,11 @@ func (s *Schema) Encode(values map[string]any) ([]byte, error) {
 			}
 			return nil, fmt.Errorf("%w: %s needs %s", ErrMissingField, s.CommandName, f.Name)
 		}
-		v, err := f.validate(raw)
+		v, err := f.validate(raw, 0)
 		if err != nil {
 			return nil, err
 		}
-		if err := f.put(enc, v); err != nil {
+		if err := f.put(enc, tlv.NewContextTag(f.ID), v); err != nil {
 			return nil, fmt.Errorf("%s: %w", f.Name, err)
 		}
 	}
@@ -84,12 +96,22 @@ func (f Field) invalid(format string, args ...any) error {
 	return fmt.Errorf("%w: %s: %s", ErrInvalidValue, f.Name, fmt.Sprintf(format, args...))
 }
 
-func (f Field) validate(raw any) (value, error) {
+// EncodeValue validates a value of the field, given as Encode takes it, and
+// encodes it with tag.
+func (f Field) EncodeValue(enc tlv.Encoder, tag tlv.Tag, raw any) error {
+	v, err := f.validate(raw, 0)
+	if err != nil {
+		return err
+	}
+	return f.put(enc, tag, v)
+}
+
+func (f Field) validate(raw any, depth int) (value, error) {
 	if f.Kind == KindUnsupported {
 		return value{}, fmt.Errorf("%w: %s (%s): %s", ErrUnsupportedField, f.Name, f.Type, f.Unsupported)
 	}
 	text, isText := raw.(string)
-	if raw == nil || (isText && f.Kind != KindString && strings.EqualFold(strings.TrimSpace(text), nullText)) {
+	if raw == nil || isNilValue(raw) || (isText && f.Kind != KindString && strings.EqualFold(strings.TrimSpace(text), nullText)) {
 		if !f.Nullable {
 			return value{}, f.invalid("null is not accepted")
 		}
@@ -133,9 +155,120 @@ func (f Field) validate(raw any) (value, error) {
 		return value{text: text}, nil
 	case KindOctets:
 		return f.validateOctets(raw)
+	case KindFloat:
+		return f.validateFloat(raw)
+	case KindList:
+		return f.validateList(raw, depth)
+	case KindStruct:
+		return f.validateStruct(raw, depth)
 	case KindUnsupported:
 	}
 	return value{}, f.invalid("unsupported kind")
+}
+
+// isNilValue reports whether raw is a nil map, slice or pointer, which is
+// null. A nil []byte is an empty octet string.
+func isNilValue(raw any) bool {
+	if _, ok := raw.([]byte); ok {
+		return false
+	}
+	rv := reflect.ValueOf(raw)
+	switch rv.Kind() { // nolint: exhaustive // only these can be nil
+	case reflect.Map, reflect.Slice, reflect.Pointer, reflect.Interface:
+		return rv.IsNil()
+	}
+	return false
+}
+
+func (f Field) validateFloat(raw any) (value, error) {
+	var n float64
+	switch v := raw.(type) {
+	case float32:
+		n = float64(v)
+	case float64:
+		n = v
+	case json.Number:
+		return f.validateFloat(v.String())
+	case string:
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		if err != nil {
+			return value{}, f.invalid("%q is not a number", v)
+		}
+		n = parsed
+	default:
+		i, err := f.signed(raw)
+		if err != nil {
+			return value{}, f.invalid("a number is expected")
+		}
+		n = float64(i)
+	}
+	if f.Bits == 32 && !math.IsInf(n, 0) && !math.IsNaN(n) && math.MaxFloat32 < math.Abs(n) {
+		return value{}, f.invalid("%v is outside a single precision float", n)
+	}
+	return value{float: n}, nil
+}
+
+func (f Field) validateList(raw any, depth int) (value, error) {
+	if maxDepth <= depth {
+		return value{}, f.invalid("lists and structures nest too deeply")
+	}
+	rv := reflect.ValueOf(raw)
+	if rv.Kind() != reflect.Slice && rv.Kind() != reflect.Array {
+		return value{}, f.invalid("a list is expected")
+	}
+	if err := f.checkLength(rv.Len()); err != nil {
+		return value{}, err
+	}
+	entries := make([]value, 0, rv.Len())
+	for i := range rv.Len() {
+		e, err := f.Elem.validate(rv.Index(i).Interface(), depth+1)
+		if err != nil {
+			return value{}, fmt.Errorf("%s[%d]: %w", f.Name, i, err)
+		}
+		entries = append(entries, e)
+	}
+	return value{entries: entries}, nil
+}
+
+func (f Field) validateStruct(raw any, depth int) (value, error) {
+	if maxDepth <= depth {
+		return value{}, f.invalid("lists and structures nest too deeply")
+	}
+	given, ok := raw.(map[string]any)
+	if !ok {
+		return value{}, f.invalid("a map of member names to values is expected")
+	}
+	members := map[uint8]value{}
+	for name, mv := range given {
+		m, found := f.member(name)
+		if !found {
+			return value{}, fmt.Errorf("%w: %s has no member %q", ErrUnknownField, f.Name, name)
+		}
+		if _, dup := members[m.ID]; dup {
+			return value{}, f.invalid("%s given more than once", m.Name)
+		}
+		v, err := m.validate(mv, depth+1)
+		if err != nil {
+			return value{}, fmt.Errorf("%s: %w", f.Name, err)
+		}
+		members[m.ID] = v
+	}
+	for _, m := range f.Members {
+		if _, ok := members[m.ID]; !ok && !m.Optional {
+			return value{}, fmt.Errorf("%w: %s needs %s", ErrMissingField, f.Name, m.Name)
+		}
+	}
+	return value{members: members}, nil
+}
+
+// member returns the member of a structure with the name, ignoring case.
+func (f Field) member(name string) (Field, bool) {
+	for _, m := range f.Members {
+		if strings.EqualFold(m.Name, name) {
+			return m, true
+		}
+	}
+	return Field{}, false
 }
 
 func (f Field) checkLength(n int) error {
@@ -322,8 +455,7 @@ func (f Field) validateOctets(raw any) (value, error) {
 	return value{octets: octets}, nil
 }
 
-func (f Field) put(enc tlv.Encoder, v value) error {
-	tag := tlv.NewContextTag(f.ID)
+func (f Field) put(enc tlv.Encoder, tag tlv.Tag, v value) error {
 	if v.null {
 		enc.PutNull(tag)
 		return nil
@@ -339,6 +471,32 @@ func (f Field) put(enc tlv.Encoder, v value) error {
 		return enc.PutUTF8(tag, v.text)
 	case KindOctets:
 		return enc.PutOctet(tag, v.octets)
+	case KindFloat:
+		if f.Bits == 32 {
+			enc.PutFloat32(tag, float32(v.float))
+		} else {
+			enc.PutFloat64(tag, v.float)
+		}
+	case KindList:
+		enc.BeginArray(tag)
+		for _, e := range v.entries {
+			if err := f.Elem.put(enc, tlv.NewAnonymousTag(), e); err != nil {
+				return err
+			}
+		}
+		return enc.EndContainer()
+	case KindStruct:
+		enc.BeginStructure(tag)
+		for _, m := range f.Members {
+			mv, ok := v.members[m.ID]
+			if !ok {
+				continue
+			}
+			if err := m.put(enc, tlv.NewContextTag(m.ID), mv); err != nil {
+				return fmt.Errorf("%s: %w", m.Name, err)
+			}
+		}
+		return enc.EndContainer()
 	case KindUnsupported:
 		return ErrUnsupportedField
 	}
