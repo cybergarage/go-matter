@@ -37,7 +37,7 @@ func Features(cl datamodel.Cluster) ([]Feature, error) {
 	if !ok {
 		return nil, nil
 	}
-	for _, f := range group.NamedChildren("feature") {
+	for _, f := range group.NamedChildren(featureTag) {
 		bit, err := strconv.ParseUint(f.Property("bit"), 10, 5)
 		if err != nil {
 			return nil, fmt.Errorf("%w: feature %q of %s has bit %q", ErrUnsupported, f.Property("code"), cl.Name, f.Property("bit"))
@@ -58,7 +58,7 @@ type Event struct {
 // Events returns the events a cluster defines.
 func Events(cl datamodel.Cluster) ([]Event, error) {
 	var events []Event
-	for _, e := range cl.Definition.NamedChildren("event") {
+	for _, e := range cl.Definition.NamedChildren(eventTag) {
 		id, err := parseNumber(e.Property("code"))
 		if err != nil || id < 0 {
 			return nil, fmt.Errorf("%w: event %q of %s has code %q", ErrUnsupported, e.Property("name"), cl.Name, e.Property("code"))
@@ -97,7 +97,7 @@ type Problem struct {
 	Message     string
 }
 
-func (p Problem) Error() string {
+func (p Problem) String() string {
 	return fmt.Sprintf("%s: %s %s: %s", p.Cluster, p.Element, p.Name, p.Message)
 }
 
@@ -172,17 +172,17 @@ func Check(cl datamodel.Cluster, in Instance) ([]Problem, error) {
 	var elements []element
 	for _, f := range features {
 		defined |= 1 << f.Bit
-		elements = append(elements, element{kind: "feature", name: f.Code, present: in.FeatureMap&(1<<f.Bit) != 0, definition: f.Definition})
+		elements = append(elements, element{kind: featureTag, name: f.Code, present: in.FeatureMap&(1<<f.Bit) != 0, definition: f.Definition})
 	}
 	if extra := in.FeatureMap &^ defined; extra != 0 {
-		problems = append(problems, Problem{Cluster: cl.Name, Element: "feature", Name: fmt.Sprintf("0x%08X", extra), Conformance: Disallowed, Message: "the FeatureMap sets bits the cluster does not define"})
+		problems = append(problems, Problem{Cluster: cl.Name, Element: featureTag, Name: fmt.Sprintf("0x%08X", extra), Conformance: Disallowed, Message: "the FeatureMap sets bits the cluster does not define"})
 	}
 	for _, a := range cl.Attributes {
-		elements = append(elements, element{kind: "attribute", name: a.Name, present: in.Attributes[uint32(a.ID)], definition: a.Definition})
+		elements = append(elements, element{kind: attributeTag, name: a.Name, present: in.Attributes[uint32(a.ID)], definition: a.Definition})
 	}
 	for _, c := range cl.Commands {
 		if c.Source == "client" {
-			elements = append(elements, element{kind: "command", name: c.Name, present: in.Commands[uint32(c.ID)], definition: c.Definition})
+			elements = append(elements, element{kind: commandTag, name: c.Name, present: in.Commands[uint32(c.ID)], definition: c.Definition})
 		}
 	}
 	events, err := Events(cl)
@@ -190,7 +190,7 @@ func Check(cl datamodel.Cluster, in Instance) ([]Problem, error) {
 		return nil, err
 	}
 	for _, e := range events {
-		elements = append(elements, element{kind: "event", name: e.Name, present: in.Events[e.ID], definition: e.Definition})
+		elements = append(elements, element{kind: eventTag, name: e.Name, present: in.Events[e.ID], definition: e.Definition})
 	}
 
 	// choices counts the elements of each choice group the instance has.

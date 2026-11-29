@@ -62,17 +62,17 @@ func Requirements(catalog *datamodel.Catalog, dt datamodel.DeviceType) ([]Cluste
 		}
 		req := ClusterRequirement{
 			Cluster:        cl,
-			Server:         include.Property("server") == "true",
-			Client:         include.Property("client") == "true",
-			ServerRequired: include.Property("serverLocked") == "true",
-			ClientRequired: include.Property("clientLocked") == "true",
+			Server:         include.Property("server") == trueValue,
+			Client:         include.Property("client") == trueValue,
+			ServerRequired: include.Property("serverLocked") == trueValue,
+			ClientRequired: include.Property("clientLocked") == trueValue,
 			Features:       map[string]datamodel.Element{},
 			Attributes:     nil,
 			Commands:       nil,
 			Unresolved:     nil,
 		}
 		if features, ok := include.Child("features"); ok {
-			for _, f := range features.NamedChildren("feature") {
+			for _, f := range features.NamedChildren(featureTag) {
 				req.Features[f.Property("code")] = f
 			}
 		}

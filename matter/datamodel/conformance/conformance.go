@@ -114,9 +114,20 @@ var ErrUnsupported = errors.New("conformance: unsupported")
 // errUndetermined is a term which the context does not tell.
 var errUndetermined = errors.New("conformance: undetermined")
 
+// The names the XML writes.
+const (
+	mandatoryConformTag = "mandatoryConform"
+	optionalConformTag  = "optionalConform"
+	featureTag          = "feature"
+	attributeTag        = "attribute"
+	commandTag          = "command"
+	eventTag            = "event"
+	trueValue           = "true"
+)
+
 var conformTags = map[string]bool{
-	"mandatoryConform":   true,
-	"optionalConform":    true,
+	mandatoryConformTag:  true,
+	optionalConformTag:   true,
 	"provisionalConform": true,
 	"deprecateConform":   true,
 	"disallowConform":    true,
@@ -141,7 +152,7 @@ func Of(def datamodel.Element) (datamodel.Element, bool) {
 func Evaluate(def datamodel.Element, ctx Context) (Result, error) {
 	conform, ok := Of(def)
 	if !ok {
-		if def.Property("optional") == "true" {
+		if def.Property("optional") == trueValue {
 			return Result{Kind: Optional, Choice: "", More: false, Min: 0}, nil
 		}
 		return Result{Kind: Mandatory, Choice: "", More: false, Min: 0}, nil
@@ -165,11 +176,11 @@ func Evaluate(def datamodel.Element, ctx Context) (Result, error) {
 func evaluateConform(e datamodel.Element, ctx Context) (Result, bool, error) {
 	r := Result{Kind: Mandatory, Choice: "", More: false, Min: 0}
 	switch e.Name {
-	case "mandatoryConform", "optionalConform":
-		if e.Name == "optionalConform" {
+	case mandatoryConformTag, optionalConformTag:
+		if e.Name == optionalConformTag {
 			r.Kind = Optional
 			r.Choice = e.Property("choice")
-			r.More = e.Property("more") == "true"
+			r.More = e.Property("more") == trueValue
 			if v := e.Property("min"); v != "" {
 				n, err := strconv.Atoi(v)
 				if err != nil {
@@ -216,13 +227,13 @@ func evaluateConform(e datamodel.Element, ctx Context) (Result, bool, error) {
 // evaluateTerm evaluates a boolean term of an expression.
 func evaluateTerm(e datamodel.Element, ctx Context) (bool, error) {
 	switch e.Name {
-	case "feature":
+	case featureTag:
 		return ctx.Features[e.Property("name")], nil
-	case "attribute":
+	case attributeTag:
 		return ctx.Attributes[e.Property("name")], nil
-	case "command":
+	case commandTag:
 		return ctx.Commands[e.Property("name")], nil
-	case "event":
+	case eventTag:
 		return ctx.Events[e.Property("name")], nil
 	case "condition":
 		return ctx.Conditions[e.Property("name")], nil
@@ -285,7 +296,7 @@ func operand(e datamodel.Element, ctx Context) (int64, error) {
 			return parseNumber(v)
 		}
 		return int64(ctx.Revision), nil
-	case "attribute":
+	case attributeTag:
 		v, ok := ctx.Values[e.Property("name")]
 		if !ok {
 			return 0, errUndetermined
