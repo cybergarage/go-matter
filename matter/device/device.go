@@ -294,7 +294,11 @@ type Device struct {
 	// bootReason is why the device booted (WithBootReason).
 	bootReason BootReason
 	basicInfo  *basicInformation
-	failSafe   *failSafe
+	// networkInterface names the interface Network Commissioning reports
+	// (WithNetworkInterface), empty for the first one which is up.
+	networkInterface string
+	networking       *networkCommissioning
+	failSafe         *failSafe
 
 	supportedFabrics uint8
 
@@ -419,7 +423,7 @@ func New(opts ...Option) (*Device, error) {
 	gc := newGeneralCommissioning(d.failSafe, d.lookupSession)
 	gc.onComplete = d.commissioningCompleted
 	gc.register(d.imServer)
-	bi := newBasicInformation(d.service.VendorID, d.service.ProductID, d.service.DeviceName, d.service.Hostname)
+	bi := newBasicInformation(d.service.VendorID, d.service.ProductID, d.service.DeviceName, d.service.Hostname, gc.countryCode)
 	bi.register(d.imServer)
 	d.basicInfo = bi
 	d.opCreds = newOperationalCredentials(d.store, d.failSafe, d.attestation, d.supportedFabrics)
@@ -442,6 +446,8 @@ func New(opts ...Option) (*Device, error) {
 	d.groupKeys.register(d.imServer)
 	d.groups = newGroupMessaging(d)
 	d.diagnostics.register(d.imServer)
+	d.networking = newNetworkCommissioning(d.networkInterface)
+	d.networking.register(d.imServer)
 	(&administratorCommissioning{device: d}).register(d.imServer)
 	d.descriptors = newDescriptors(d.imServer)
 	d.descriptors.add(rootEndpoint, RootNodeDeviceType)

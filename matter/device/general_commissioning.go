@@ -66,7 +66,7 @@ type generalCommissioning struct {
 	onComplete         func()
 	breadcrumb         uint64
 	regulatoryConfig   RegulatoryLocation
-	countryCode        string
+	countryCode        *regulatoryCountry
 	locationCapability RegulatoryLocation
 }
 
@@ -78,7 +78,7 @@ func newGeneralCommissioning(fs *failSafe, lookup sessionLookup) *generalCommiss
 		onComplete:         nil,
 		breadcrumb:         0,
 		regulatoryConfig:   RegulatoryIndoorOutdoor,
-		countryCode:        "XX",
+		countryCode:        newRegulatoryCountry(),
 		locationCapability: RegulatoryIndoorOutdoor,
 	}
 	// The breadcrumb resets when the fail-safe expires (11.10.5.1).
@@ -206,7 +206,7 @@ func (gc *generalCommissioning) setRegulatoryConfig(req *im.CommandRequest) im.C
 	if !ok1 || !ok2 || !ok3 {
 		return im.CommandStatus(im.StatusInvalidCommand)
 	}
-	if uint64(RegulatoryIndoorOutdoor) < location || len(country) != 2 {
+	if uint64(RegulatoryIndoorOutdoor) < location || len(country) != countryCodeLength {
 		return im.CommandStatus(im.StatusConstraintError)
 	}
 
@@ -218,7 +218,7 @@ func (gc *generalCommissioning) setRegulatoryConfig(req *im.CommandRequest) im.C
 		return commissioningResponse(setRegulatoryConfigResponseCommandID, CommissioningValueOutsideRange)
 	}
 	gc.regulatoryConfig = RegulatoryLocation(location)
-	gc.countryCode = country
+	gc.countryCode.set(country)
 	gc.breadcrumb = breadcrumb
 	return commissioningResponse(setRegulatoryConfigResponseCommandID, CommissioningOK)
 }
@@ -241,4 +241,32 @@ func (gc *generalCommissioning) commissioningComplete(req *im.CommandRequest) im
 		}
 	}
 	return commissioningResponse(commissioningCompleteResponseCommandID, code)
+}
+
+// countryCodeLength is the length of a country code, ISO 3166-1 alpha-2
+// (11.10.7.4, 11.1.5.7).
+const countryCodeLength = 2
+
+// regulatoryCountry is the country the device is in: the Location
+// attribute of Basic Information, which SetRegulatoryConfig sets too. It
+// is "XX" until one is set.
+type regulatoryCountry struct {
+	mutex   sync.Mutex
+	country string
+}
+
+func newRegulatoryCountry() *regulatoryCountry {
+	return &regulatoryCountry{mutex: sync.Mutex{}, country: "XX"}
+}
+
+func (c *regulatoryCountry) get() string {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	return c.country
+}
+
+func (c *regulatoryCountry) set(country string) {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	c.country = country
 }

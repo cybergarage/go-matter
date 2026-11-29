@@ -31,12 +31,15 @@ const (
 	productNameAttributeID           im.AttributeID = 0x0003
 	productIDAttributeID             im.AttributeID = 0x0004
 	nodeLabelAttributeID             im.AttributeID = 0x0005
+	locationAttributeID              im.AttributeID = 0x0006
 	hardwareVersionAttributeID       im.AttributeID = 0x0007
 	hardwareVersionStringAttributeID im.AttributeID = 0x0008
 	softwareVersionAttributeID       im.AttributeID = 0x0009
 	softwareVersionStringAttributeID im.AttributeID = 0x000A
 	uniqueIDAttributeID              im.AttributeID = 0x0012
 	capabilityMinimaAttributeID      im.AttributeID = 0x0013
+	specificationVersionAttributeID  im.AttributeID = 0x0015
+	maxPathsPerInvokeAttributeID     im.AttributeID = 0x0016
 
 	basicInformationFeatureMapAttributeID      im.AttributeID = 0xFFFC
 	basicInformationClusterRevisionAttributeID im.AttributeID = 0xFFFD
@@ -44,10 +47,16 @@ const (
 	// maxNodeLabelLength is the longest NodeLabel (11.1.6.6).
 	maxNodeLabelLength = 32
 
-	// dataModelRevision is the Data Model revision this device implements
-	// (11.1.6.1), Matter Core Specification Version 1.5.
-	dataModelRevision             = 25
-	basicInformationClusterRev    = 3
+	// dataModelRevision and specificationVersion are the revision of the
+	// Data Model and the version of the specification the device names
+	// (11.1.5.1, 11.1.5.22): those of the Matter SDK 1.6.1 whose data
+	// model go-matter's catalog holds.
+	dataModelRevision    = 21
+	specificationVersion = 0x01060100
+	// maxPathsPerInvoke is how many paths an InvokeRequest may carry
+	// (11.1.5.23).
+	maxPathsPerInvoke             = 1
+	basicInformationClusterRev    = 6
 	defaultCaseSessionsPerFabric  = 3
 	defaultSubscriptionsPerFabric = 3
 )
@@ -65,9 +74,12 @@ type basicInformation struct {
 	hardwareVersion uint16
 	softwareVersion uint32
 	uniqueID        string
+	// location is the country code of the Location attribute (11.1.5.7),
+	// which SetRegulatoryConfig sets too.
+	location *regulatoryCountry
 }
 
-func newBasicInformation(vendorID, productID uint16, deviceName, uniqueID string) *basicInformation {
+func newBasicInformation(vendorID, productID uint16, deviceName, uniqueID string, location *regulatoryCountry) *basicInformation {
 	return &basicInformation{
 		mutex:           sync.Mutex{},
 		nodeLabel:       "",
@@ -77,6 +89,7 @@ func newBasicInformation(vendorID, productID uint16, deviceName, uniqueID string
 		hardwareVersion: 0,
 		softwareVersion: 0,
 		uniqueID:        uniqueID,
+		location:        location,
 	}
 }
 
@@ -161,6 +174,37 @@ func (bi *basicInformation) register(srv *im.Server) {
 		if err := enc.PutUTF81(tag, bi.uniqueID); err != nil {
 			return im.StatusFailure
 		}
+		return im.StatusSuccess
+	})
+	// Location is the country the device is in, written with Administer
+	// or by SetRegulatoryConfig (11.1.5.7).
+	srv.HandleAttribute(rootEndpoint, BasicInformationClusterID, locationAttributeID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
+		if err := enc.PutUTF8(tag, bi.location.get()); err != nil {
+			return im.StatusFailure
+		}
+		return im.StatusSuccess
+	})
+	srv.HandleAttributeWrite(rootEndpoint, BasicInformationClusterID, locationAttributeID, func(req *im.AttributeWriteRequest) im.Status {
+		_, elem, err := req.Decoder()
+		if err != nil {
+			return im.StatusInvalidDataType
+		}
+		country, ok := elem.UTF8()
+		if !ok {
+			return im.StatusInvalidDataType
+		}
+		if len(country) != countryCodeLength {
+			return im.StatusConstraintError
+		}
+		bi.location.set(country)
+		return im.StatusSuccess
+	}, im.WithPrivilege(im.PrivilegeAdminister))
+	srv.HandleAttribute(rootEndpoint, BasicInformationClusterID, specificationVersionAttributeID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
+		enc.PutUnsigned4(tag, specificationVersion)
+		return im.StatusSuccess
+	})
+	srv.HandleAttribute(rootEndpoint, BasicInformationClusterID, maxPathsPerInvokeAttributeID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
+		enc.PutUnsigned2(tag, maxPathsPerInvoke)
 		return im.StatusSuccess
 	})
 	srv.HandleAttribute(rootEndpoint, BasicInformationClusterID, capabilityMinimaAttributeID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
