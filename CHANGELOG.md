@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- [doc/device.md](doc/device.md) tells what the device role does now: CASE, attestation and joining a fabric, commissioning windows, access control, the Interaction Model server and the clusters it serves, and what it does not do yet.
 - The README tells the requirements (Go, OS, Bluetooth, network, devices) and, apart, what was verified (hosts, ecosystems, CI); the row of verified devices is removed.
 
 ## [1.0.1] - 2026-11-23
