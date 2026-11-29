@@ -11,12 +11,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Device: events.** The Interaction Model server keeps the events a node emits (`Server.EmitEvent`, declared with `HandleEvent`) and reports them: a Read and a subscription's priming report carry the events of their event paths from their EventMin on, and a subscription reports each event once, at once when its path is urgent. Events are numbered from a reservation the node persists (`SetEventNumbering`), timestamped in epoch milliseconds, kept per priority, checked against the access of the reader, and a fabric-sensitive event is reported only to its fabric.
 - **Device: the root node's events.** A device emits StartUp and BootReason (`WithBootReason`) when it starts, ShutDown when it stops, Leave before RemoveFabric removes a fabric, and an AccessControlEntryChanged event, to the fabric of the ACL only, for the entry AddNOC gives the administrator and for each entry a write of the ACL removes or adds. It numbers its events after those of its boots before, with the persistent counter `event-number` of its store.
 
+- **Device: Network Commissioning.** The root node serves the Network Commissioning cluster with the Ethernet feature, the one cluster the Root Node device type requires which it lacked: Networks reports the interface the device is on (`WithNetworkInterface` names one). Basic Information reports Location (written with Administer, or by SetRegulatoryConfig), SpecificationVersion and MaxPathsPerInvoke.
+
 ### Fixed
 
 - **Device: reports in chunks.** A device built with `matter/device` sends a report which does not fit one message in chunks (MoreChunkedMessages, acknowledged one by one with a StatusResponse), and a list too large for a chunk emptied and then item by item: a Read, the priming report of a subscription and its later reports. Before, such a report went in one message larger than the IPv6 minimum MTU, which the peer could not decrypt, so a subscription to every attribute of the node, as a hub makes, failed.
 - **Device: writes in chunks.** A device accepts a write in several WriteRequestMessages (MoreChunkedMessages), as a commissioner sends a list too large for one message, such as an ACL: each chunk is answered with its own statuses, the access to an attribute is checked once for the whole write, a chunk with another TimedRequest flag is refused with TimedRequestMismatch, and the subscriptions are reported the written attributes after the last chunk. Before, each chunk was a write of its own.
 
 ### Changed
+
+- **Device: the data model of the SDK 1.6.1.** Basic Information reports DataModelRevision 21, SpecificationVersion 0x01060100 and its ClusterRevision 6, those of the Matter SDK 1.6.1 whose definitions go-matter's catalog holds; it reported DataModelRevision 25 and ClusterRevision 3 before.
 
 - [doc/device.md](doc/device.md) tells what the device role does now: CASE, attestation and joining a fabric, commissioning windows, access control, the Interaction Model server and the clusters it serves, and what it does not do yet.
 - The README tells the requirements (Go, OS, Bluetooth, network, devices) and, apart, what was verified (hosts, ecosystems, CI); the row of verified devices is removed.

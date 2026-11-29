@@ -134,6 +134,34 @@ func TestChipToolReadsEveryAttribute(t *testing.T) {
 	}
 }
 
+// TestChipToolReadsTheRootNode has chip-tool read what the Root Node
+// device type requires of the device: Network Commissioning with the
+// Ethernet feature, and the versions Basic Information names.
+func TestChipToolReadsTheRootNode(t *testing.T) {
+	chipTool := lookupChipTool(t)
+	d := startChipToolDevice(t)
+	d.addOnOffLight(t)
+	chipTool.pair(t, d.nodeID, chipToolPasscode, d.discriminator)
+	node := nodeArg(d.nodeID)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"networkcommissioning", "read", "feature-map", node, "0"}, "FeatureMap: 4"},
+		{[]string{"networkcommissioning", "read", "networks", node, "0"}, "Connected: TRUE"},
+		{[]string{"basicinformation", "read", "specification-version", node, "0"}, "SpecificationVersion: 17170688"},
+		{[]string{"basicinformation", "read", "location", node, "0"}, "Location: "},
+	} {
+		out, err := chipTool.run(t, tc.args...)
+		if err != nil {
+			t.Fatalf("chip-tool %s: %v", strings.Join(tc.args[:3], " "), err)
+		}
+		if !strings.Contains(out, tc.want) {
+			t.Errorf("chip-tool %s did not print %q", strings.Join(tc.args[:3], " "), tc.want)
+		}
+	}
+}
+
 // TestChipToolReadsTheRootNodeEvents has chip-tool read the events the
 // device emits: StartUp when it started, and the AccessControlEntryChanged
 // of the entry AddNOC gave chip-tool.
