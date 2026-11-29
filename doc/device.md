@@ -1,18 +1,44 @@
 # Device (in development)
 
 go-matter is growing a device role alongside the commissioner. The
-[`matter/device`](../matter/device) package is its start: it can be found
-and authenticated by a commissioner, but not yet commissioned all the way.
+[`matter/device`](../matter/device) package is commissioned over IP by
+another commissioner, such as chip-tool: it advertises itself over mDNS,
+answers PASE and CASE, attests, joins the fabric and serves the
+Interaction Model. [`matter/device/cluster`](../matter/device/cluster)
+serves the clusters of an On/Off Light, which
+[examples/onofflight](../examples/onofflight) puts together.
+
+The device role is experimental until v1.1.0, which is planned to make it
+work with Google Home and Amazon Alexa and to fix its API.
 
 | Step | Status |
 |------|--------|
 | Commissionable mDNS service (`_matterc._udp`) | Implemented, with the go-mdns responder |
 | PASE | Implemented (`pase.Responder`) |
-| Fail-safe, General Commissioning | Implemented; CommissioningComplete waits for CASE |
-| Device attestation, CSR, AddNOC | Not implemented |
-| CASE responder | Not implemented |
-| Interaction Model server | Invoke and Read (one message per report), on every PASE session |
-| Other clusters | Not implemented |
+| Fail-safe, General Commissioning | Implemented; CommissioningComplete over CASE commits the commissioning |
+| Device attestation, CSR, AddTrustedRootCertificate, AddNOC, UpdateNOC, RemoveFabric | Implemented (Operational Credentials) |
+| Operational mDNS service (`_matter._tcp`) and CASE responder | Implemented, with CASE session resumption |
+| Commissioning windows (multi-admin) | Implemented (Administrator Commissioning: enhanced and basic windows, RevokeCommissioning) |
+| Access control | Implemented: the ACL is checked on every request (Access Control) |
+| Interaction Model server | Read, Write (with list appends), Invoke, timed interactions, Subscribe, group messages |
+| Root node clusters | Basic Information, Descriptor, General Commissioning, General Diagnostics (with test event triggers), Operational Credentials, Access Control, Administrator Commissioning, Group Key Management |
+| Application clusters | On/Off, Identify, Groups, Scenes Management (`matter/device/cluster`) |
+
+Not implemented yet:
+
+- Chunked reports: a report goes in one message, so a wildcard read or
+  subscription of a large node does not fit
+- Chunked write requests
+- Events (reads and subscriptions serve attributes only)
+- Data version filters
+- The Network Commissioning cluster, and clusters other than those above
+- Checking an endpoint against the requirements of its device types
+- Commissioning over BLE (not planned)
+
+`mattertest` runs chip-tool against a device: commissioning, ACL writes,
+a commissioning window, On/Off commands, subscriptions, scenes and groups,
+when chip-tool is installed (see [chip-tool](chip-tool.md) to build it). A
+device has not been added to Google Home or Amazon Alexa yet.
 
 **Uncertified.** A device built with this package attests with the test
 credentials of the Matter SDK (vendor ID 0xFFF1), so a commissioner accepts it
@@ -22,7 +48,7 @@ attestation credentials and CSA certification; see
 [certification and trademarks](../README.md#certification-and-trademarks).
 
 The state a device persists, the fabrics, ACLs, group keys and counters,
-is already defined by the [Device Persistent Store](device-store.md).
+is defined by the [Device Persistent Store](device-store.md).
 
 ## Running a device
 
@@ -30,13 +56,18 @@ is already defined by the [Device Persistent Store](device-store.md).
 dev, err := device.New(
     device.WithVerifier(verifier),      // or device.WithPasscode(20202021) for tests
     device.WithDiscriminator(3840),
-    device.WithVendorID(0xFFF1),        // a test vendor ID
-    device.WithProductID(0x8001),
-    device.WithSessionHandler(func(s *device.Session) {
-        // s.Keys() are the PASE session keys; s.Transport() receives the
-        // commissioner's messages on that session.
-    }),
+    device.WithVendorID(testcreds.VendorID),   // 0xFFF1, a test vendor ID
+    device.WithProductID(testcreds.ProductID), // 0x8000
+    device.WithDeviceType(device.OnOffLightDeviceType.ID),
+    device.WithAttestationProvider(attestation), // testcreds.AttestationProvider()
+    device.WithDeviceStore(deviceStore),         // in memory by default
 )
+
+// The application endpoints, with the clusters their device types require.
+ep, err := dev.AddEndpoint(1, device.OnOffLightDeviceType)
+cluster.NewIdentify(cluster.IdentifyTypeLightOutput).Register(ep)
+cluster.NewOnOff(cluster.WithOnOffHandler(func(on bool) { ... })).Register(ep)
+
 err = dev.Start()   // listens on :5540
 ...
 err = dev.Stop()
@@ -44,7 +75,14 @@ err = dev.Stop()
 
 A device runs one PASE exchange at a time and ignores other commissioners
 meanwhile. When PASE succeeds it picks an unused session ID, and routes every
-secured message carrying that ID to the session's transport.
+secured message carrying that ID to the session's Interaction Model server.
+On the fabrics it has joined, it answers CASE, and resumes a CASE session
+it established before.
+
+`Endpoint` also serves an application's own attributes and commands
+(`HandleAttribute`, `HandleAttributeWrite`, `HandleCommand`), and reports
+an attribute which changed other than by a write with
+`NotifyAttributeChanged`.
 
 ## The fail-safe
 
@@ -56,8 +94,8 @@ it; the fail-safe expiring, an ArmFailSafe with a zero expiry, or the device
 stopping rolls it back, and the Breadcrumb attribute returns to 0. An
 ArmFailSafe extends the fail-safe, but never past
 `DefaultMaxCumulativeFailSafeLimit` from when it was first armed.
-CommissioningComplete is only accepted over CASE, which the device does not
-establish yet, so over PASE it answers InvalidAuthentication.
+CommissioningComplete is only accepted over CASE, on the fabric the
+commissioning added; over PASE it answers InvalidAuthentication.
 
 `WithDeviceStore` sets where the device persists its state; by default it
 is kept in memory.
