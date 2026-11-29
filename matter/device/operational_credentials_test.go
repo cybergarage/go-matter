@@ -220,8 +220,15 @@ func randomNonce(t *testing.T) []byte {
 // context tag.
 func readStructList(t *testing.T, sess session.SecureSession, attr im.AttributeID) []map[uint8]tlv.Element {
 	t.Helper()
+	return readRootStructList(t, sess, OperationalCredentialsClusterID, attr)
+}
+
+// readRootStructList reads a list attribute of the root endpoint,
+// returning each structure's fields by context tag.
+func readRootStructList(t *testing.T, sess session.SecureSession, cluster im.ClusterID, attr im.AttributeID) []map[uint8]tlv.Element {
+	t.Helper()
 	var items []map[uint8]tlv.Element
-	status, err := im.ReadListAttribute(sess, 0, OperationalCredentialsClusterID, attr, func(dec tlv.Decoder, item tlv.Element) error {
+	status, err := im.ReadListAttribute(sess, 0, cluster, attr, func(dec tlv.Decoder, item tlv.Element) error {
 		fields := map[uint8]tlv.Element{}
 		if item.Type().IsStructure() {
 			for dec.Next() {

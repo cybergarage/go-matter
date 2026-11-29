@@ -82,8 +82,8 @@ func TestGeneralCommissioningCommands(t *testing.T) {
 	if code := errorCode(t, gc.setRegulatoryConfig(reg)); code != CommissioningOK {
 		t.Fatalf("SetRegulatoryConfig ErrorCode = %d", code)
 	}
-	if gc.regulatoryConfig != RegulatoryOutdoor || gc.countryCode != "JP" || gc.breadcrumb != 8 {
-		t.Fatalf("after SetRegulatoryConfig: %d %q %d", gc.regulatoryConfig, gc.countryCode, gc.breadcrumb)
+	if gc.regulatoryConfig != RegulatoryOutdoor || gc.countryCode.get() != "JP" || gc.breadcrumb != 8 {
+		t.Fatalf("after SetRegulatoryConfig: %d %q %d", gc.regulatoryConfig, gc.countryCode.get(), gc.breadcrumb)
 	}
 	badCountry := &im.CommandRequest{Fields: commandFields(t, func(enc tlv.Encoder) {
 		enc.PutUnsigned1(tlv.NewContextTag(0), 0)

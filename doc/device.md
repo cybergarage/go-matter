@@ -21,14 +21,14 @@ work with Google Home and Amazon Alexa and to fix its API.
 | Commissioning windows (multi-admin) | Implemented (Administrator Commissioning: enhanced and basic windows, RevokeCommissioning) |
 | Access control | Implemented: the ACL is checked on every request (Access Control) |
 | Interaction Model server | Read, Write (with list appends), Invoke, timed interactions, Subscribe, group messages, events; reports and writes in chunks when they do not fit one message |
-| Root node clusters | Basic Information, Descriptor, General Commissioning, General Diagnostics (with test event triggers), Operational Credentials, Access Control, Administrator Commissioning, Group Key Management |
+| Root node clusters | Basic Information, Descriptor, General Commissioning, Network Commissioning (Ethernet), General Diagnostics (with test event triggers), Operational Credentials, Access Control, Administrator Commissioning, Group Key Management: every cluster the Root Node device type requires |
 | Root node events | StartUp, ShutDown and Leave (Basic Information), BootReason (General Diagnostics), AccessControlEntryChanged (Access Control) |
 | Application clusters | On/Off, Identify, Groups, Scenes Management (`matter/device/cluster`) |
 
 Not implemented yet:
 
 - Data version filters
-- The Network Commissioning cluster, and clusters other than those above
+- Clusters other than those above, and Wi-Fi or Thread in Network Commissioning
 - Checking an endpoint against the requirements of its device types
 - Commissioning over BLE (not planned)
 
@@ -80,6 +80,27 @@ it established before.
 (`HandleAttribute`, `HandleAttributeWrite`, `HandleCommand`), and reports
 an attribute which changed other than by a write with
 `NotifyAttributeChanged`.
+
+## Versions
+
+A device names the data model of the Matter SDK 1.6.1, whose definitions
+go-matter's catalog holds: Basic Information reports DataModelRevision 21
+and SpecificationVersion 0x01060100, and each cluster the ClusterRevision
+of the SDK 1.6.1 (Basic Information 6, Network Commissioning 2). The
+protocols it speaks (PASE, CASE, MRP, the Interaction Model) are those of
+Matter 1.5, as the commissioner's; Matter 1.6 adds NFC commissioning, Joint
+Fabric, partitioned revocation lists and new clusters, none of which a
+device on IP needs.
+
+## Network Commissioning
+
+The device is on the network before it is commissioned, so its Network
+Commissioning cluster has the Ethernet feature (Matter Core 11.9), which
+needs nothing configured: Networks reports one network, the interface the
+device is on, by name, and whether it is up. It is the first interface
+which is up, is not a loopback and has a hardware address, or the one
+`WithNetworkInterface` names. A write of InterfaceEnabled is kept and
+reported, but does not turn the host's interface off.
 
 ## The fail-safe
 
