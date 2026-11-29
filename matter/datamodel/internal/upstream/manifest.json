@@ -16,51 +16,87 @@
       "license": "Apache-2.0"
     },
     {
+      "file": "access-control-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/access-control-cluster.xml",
+      "sha256": "0ff1c8603824df16ce38225f07093ed10875cb0c49e898b2672af585a5d97b8b",
+      "license": "Apache-2.0"
+    },
+    {
       "file": "access-control-definitions.xml",
       "path": "src/app/zap-templates/zcl/data-model/chip/access-control-definitions.xml",
       "sha256": "111d03ce8e69425a88248e2aa672c95f6ca598d4afec8b929ffc1f907a8f16a1",
       "license": "Apache-2.0"
     },
     {
-      "file": "chip-types.xml",
-      "path": "src/app/zap-templates/zcl/data-model/chip/chip-types.xml",
-      "sha256": "5f21ca4ef7884691be2d7aad91831b26efde8f6257e88305ec9e6a54eba8a100",
+      "file": "account-login-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/account-login-cluster.xml",
+      "sha256": "0b5db1342d4b84a6aaa0c10959962dc9c20d0ce2b187340f096b60a985d0bb79",
       "license": "Apache-2.0"
     },
     {
-      "file": "door-lock-cluster.xml",
-      "path": "src/app/zap-templates/zcl/data-model/chip/door-lock-cluster.xml",
-      "sha256": "66165fdc5adc311aa0875d203304f9f11ff36f452aa8256191e40a9f251a3015",
+      "file": "actions-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/actions-cluster.xml",
+      "sha256": "bb582b3ac57a8c8963cd14ffabd3475521d5e321848b56776301b938d957f3c1",
       "license": "Apache-2.0"
     },
     {
-      "file": "global-attributes.xml",
-      "path": "src/app/zap-templates/zcl/data-model/chip/global-attributes.xml",
-      "sha256": "ad5885556d56c0777b995d5936fd0570d866cd2a10de5258a371a20a0d924f23",
+      "file": "administrator-commissioning-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/administrator-commissioning-cluster.xml",
+      "sha256": "faab842975c50e9b8cae97d21a38f6cb9867cd7bae84411ddebd65f1b4498a44",
       "license": "Apache-2.0"
     },
     {
-      "file": "onoff-cluster.xml",
-      "path": "src/app/zap-templates/zcl/data-model/chip/onoff-cluster.xml",
-      "sha256": "f45404f40b0cf6ca79a7650d31c5ec88e5081206abbbd4cbe743f79d02a6b5af",
+      "file": "air-quality-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/air-quality-cluster.xml",
+      "sha256": "d29b4563423fbf92ae51d27af0abbc2b7157ebe2921df6c9bb62efda0f1b7585",
       "license": "Apache-2.0"
     },
     {
-      "file": "temperature-measurement-cluster.xml",
-      "path": "src/app/zap-templates/zcl/data-model/chip/temperature-measurement-cluster.xml",
-      "sha256": "98f4a69b74cf8af87a01e5de4cb551240cc6746be719e7c4e5929ffe4e532e83",
+      "file": "ambient-context-sensing-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/ambient-context-sensing-cluster.xml",
+      "sha256": "8ca6c2648c41edc42aa32019a93fabbc611a0bdde19b7237da859c7cdb959849",
       "license": "Apache-2.0"
     },
     {
-      "file": "matter-devices.xml",
-      "path": "src/app/zap-templates/zcl/data-model/chip/matter-devices.xml",
-      "sha256": "42d9f5badfe7de600be24fbb38f1f43fb3357f2822f2845a378d88241e677dc1",
+      "file": "ambient-sensing-union-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/ambient-sensing-union-cluster.xml",
+      "sha256": "a213b6c41234832cbc0a9f6115ca02ed4297cee12ce7c7bc5b82761f263795fd",
       "license": "Apache-2.0"
     },
     {
-      "file": "descriptor-cluster.xml",
-      "path": "src/app/zap-templates/zcl/data-model/chip/descriptor-cluster.xml",
-      "sha256": "c3b24170321f13583f1404db03e964341c4325c4e3a7946759541048cafce152",
+      "file": "application-basic-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/application-basic-cluster.xml",
+      "sha256": "084d8663d6020c6255f9803ce95d595f0af22277d64e0724413829a8e6b531f9",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "application-launcher-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/application-launcher-cluster.xml",
+      "sha256": "423e65fd1d45563e82401e5715c3a5f7957704d63a07ed654b14eb8a9f8e35fe",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "audio-control-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/audio-control-cluster.xml",
+      "sha256": "12be2bb0babaf78024b883296db9410de477637516277f0e2df346b1361fcda2",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "audio-output-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/audio-output-cluster.xml",
+      "sha256": "7bc55c6b81ed995168db05b7611a74bfc65b2d3740b1859fbf7eec6f8e9dba3a",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "av-analysis-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/av-analysis-cluster.xml",
+      "sha256": "24a2e6668059f3439d67b45b851d0e63024b6a0354e084e2052f8cd51ca98411",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "ballast-configuration-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/ballast-configuration-cluster.xml",
+      "sha256": "8b611967d2880d6e8e013b9ce3b7cff795c18f9f06ba1f95ac4c6da768525f2b",
       "license": "Apache-2.0"
     },
     {
@@ -70,9 +106,69 @@
       "license": "Apache-2.0"
     },
     {
-      "file": "level-control-cluster.xml",
-      "path": "src/app/zap-templates/zcl/data-model/chip/level-control-cluster.xml",
-      "sha256": "243ff9dfe51ab9ffac38800cee8c5e33b93c2df1e15f93b08a51fcbd366ea99f",
+      "file": "binding-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/binding-cluster.xml",
+      "sha256": "a7470d5156b7a28e53fd5d4f98c93d26883d5ead9a38bc2569a69267464b2f58",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "boolean-state-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/boolean-state-cluster.xml",
+      "sha256": "2cb0687628b777efc08d4ce540623c0008ef5be7eba1d46d5067464166ebc4b4",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "boolean-state-configuration-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/boolean-state-configuration-cluster.xml",
+      "sha256": "444b7abfaa59aa43827b86b69d367b5334dad7e054631ce1576e3fb688fa25b3",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "bridged-device-basic-information-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/bridged-device-basic-information-cluster.xml",
+      "sha256": "2b2f32dea929c7c6e25996b4fd0d7ff140366abd6c483665c3a484fc7d9ccff7",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "camera-av-settings-user-level-management-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/camera-av-settings-user-level-management-cluster.xml",
+      "sha256": "7cd53ffcd3d837d3d3cd013b7328e3c5605be1344f97321d29726a15a0061f54",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "camera-av-stream-management-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/camera-av-stream-management-cluster.xml",
+      "sha256": "aba6052f689f0210447087e9b9a27b5828a6a2265865892d0c22537954417502",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "channel-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/channel-cluster.xml",
+      "sha256": "88f3285b065fe2d865900702912923dbcbc0e392d5c65af185682bfaef294028",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "chime-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/chime-cluster.xml",
+      "sha256": "60cd6265a31fe38e23ace871cd95a6f6e7984ee5ab6891d17d55eeb85c333fd6",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "chip-types.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/chip-types.xml",
+      "sha256": "5f21ca4ef7884691be2d7aad91831b26efde8f6257e88305ec9e6a54eba8a100",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "closure-control-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/closure-control-cluster.xml",
+      "sha256": "c592086676f011a5a523594c6566065f96f92c56964e0fb7c93ac863dd607fc5",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "closure-dimension-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/closure-dimension-cluster.xml",
+      "sha256": "2e464b935eb4c1209fb20dd60dd4130a10bf70585243b3258c258ad6f8930a57",
       "license": "Apache-2.0"
     },
     {
@@ -80,6 +176,784 @@
       "path": "src/app/zap-templates/zcl/data-model/chip/color-control-cluster.xml",
       "sha256": "840237ec440daf06c8713bdeb9bc2fd9eb54a2964675d8e6706a3fc7e5599f12",
       "license": "Apache-2.0"
+    },
+    {
+      "file": "commissioner-control-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/commissioner-control-cluster.xml",
+      "sha256": "b00bbe5e39aeedd295956540c75cf482024b72ae6191f1076bc5470f75c51470",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "commissioning-proxy-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/commissioning-proxy-cluster.xml",
+      "sha256": "03cac3201647b92b165cea069e1f4ccdcc18e97259ab4d43dc1178890a6decf9",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "commodity-metering-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/commodity-metering-cluster.xml",
+      "sha256": "2b143c01882210145529cc38a6664d5cd8e73bc5ea4b31191ac4326cd38953cf",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "commodity-price-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/commodity-price-cluster.xml",
+      "sha256": "9cd8691e6f88607989dd832795138b2f835dab6a1628c0d028fbdd095163210d",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "commodity-tariff-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/commodity-tariff-cluster.xml",
+      "sha256": "eb504e10818f66f5897ba4e3fa1f4861b97fd66c1d371ef1db4631dbb2925197",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "concentration-measurement-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/concentration-measurement-cluster.xml",
+      "sha256": "2e09df507789d1b761e0a9eb99b16364662b90c5d870b68a1ca9aea0aea568de",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "content-app-observer-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/content-app-observer-cluster.xml",
+      "sha256": "03eaa45a6d83128c1aeb709d219b9875ecb11730bd15a402ea59459f92c640be",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "content-control-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/content-control-cluster.xml",
+      "sha256": "3a5df925fcf4c96455cfaad8bd604e5589e2298bba051d86e7074ce9d7bb0f52",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "content-launch-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/content-launch-cluster.xml",
+      "sha256": "c33cc8e66e1a9bbef1a0c2ccf446fb8a946884990078dc179677a12f2d0bceb3",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "descriptor-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/descriptor-cluster.xml",
+      "sha256": "c3b24170321f13583f1404db03e964341c4325c4e3a7946759541048cafce152",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "device-energy-management-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/device-energy-management-cluster.xml",
+      "sha256": "3fd77687aedeba9c4ec5a53a52d1ae1c21426d5d3a6b13086a16319f8fc588ba",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "device-energy-management-mode-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/device-energy-management-mode-cluster.xml",
+      "sha256": "ffe43fc022fe2effae9987249b0032c0a9cefcb66841f5d710c65171556febd9",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "diagnostic-logs-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/diagnostic-logs-cluster.xml",
+      "sha256": "d7eab85df085be0a96a97e9a589cda0b2a4c5ed961cc49feeb1288a0e2b8bd65",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "dishwasher-alarm-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/dishwasher-alarm-cluster.xml",
+      "sha256": "c2b0a6c9208f6369adcf12ebe88dd2c32491443bbff2ab1f82f1e9f0a010e444",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "dishwasher-mode-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/dishwasher-mode-cluster.xml",
+      "sha256": "5d5652db37e1b5efd504db587e745ed52ed99f6c87ee7a9bca49cb6d09275e8f",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "door-lock-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/door-lock-cluster.xml",
+      "sha256": "66165fdc5adc311aa0875d203304f9f11ff36f452aa8256191e40a9f251a3015",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "dynamic-lighting-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/dynamic-lighting-cluster.xml",
+      "sha256": "127ed055dc354c39c089a2101bf36df28a00e5c0f81022360e8ab169f1300409",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "ecosystem-information-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/ecosystem-information-cluster.xml",
+      "sha256": "b33006e9b8a5a3fc0c8570fd7f53fbde0c8f450c2179d19c7f9c3d2539751232",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "electrical-alarm-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/electrical-alarm-cluster.xml",
+      "sha256": "7663660d1836cec1aec5c24993891f642abacf0026fcf9612fa6ac7a74071698",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "electrical-distribution-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/electrical-distribution-cluster.xml",
+      "sha256": "8390c040cc81a5d1f2d2bc59d1be36a3929f206aebe9bd5979432a0b92e223a2",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "electrical-energy-measurement-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/electrical-energy-measurement-cluster.xml",
+      "sha256": "fa70dfc8f5f4435134997b0e7843b590855ba8d4129b6636ffe81c219647f0fb",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "electrical-grid-conditions-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/electrical-grid-conditions-cluster.xml",
+      "sha256": "0eb2a9e1fb12477d7a6e6af62899de770d3a42203e2744c14a7c56f4af66234c",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "electrical-power-measurement-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/electrical-power-measurement-cluster.xml",
+      "sha256": "b8d925c549f5dfc676b34bc47dabf5919e8ae67a7ec08d44226350a0bf9ed0cd",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "electrical-protection-alarm-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/electrical-protection-alarm-cluster.xml",
+      "sha256": "84e4089866f0e9beffa0520e0cebd85a227e0294795e82ec14c12a35a53118bc",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "energy-evse-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/energy-evse-cluster.xml",
+      "sha256": "74694a0fb34c85d4eac6c0dd77bf5b0a0c02751bd7e1944e5286a1ce033b69d8",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "energy-evse-mode-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/energy-evse-mode-cluster.xml",
+      "sha256": "5a22680388a58760273293824ebefca327a78a987f98651d05ac223f403ea1cd",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "energy-preference-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/energy-preference-cluster.xml",
+      "sha256": "1eabd976412fee1c79493954675f9ae6d5f72c7f8401a71ba5f9ed7607931f86",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "ethernet-network-diagnostics-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/ethernet-network-diagnostics-cluster.xml",
+      "sha256": "94b42864e3f1305e809405e5f3b51f32037de5adbfa056145ff9cf630095c088",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "fan-control-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/fan-control-cluster.xml",
+      "sha256": "9ebc08968b624dedbf6158e5dea7ba78b58af4c378d2c75f172658e760a7df16",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "fault-injection-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/fault-injection-cluster.xml",
+      "sha256": "f63536708146dd88b8eb7649e60c85ed8acd6126683c9a5d05321d1003910586",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "fixed-label-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/fixed-label-cluster.xml",
+      "sha256": "034508ded61d2f3e18e50f4c99e09a87e0c62b7683abf96176a17d644caf681d",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "flow-measurement-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/flow-measurement-cluster.xml",
+      "sha256": "fe88d095bbd23bf832be9d10eb7af741373cf3eb0a9221af3cf38db41f55f26d",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "general-commissioning-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/general-commissioning-cluster.xml",
+      "sha256": "6a99914f4c73e1a32f4a19959bf2f7c50c2606bb0378a66b82b72ef88bf26979",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "general-diagnostics-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/general-diagnostics-cluster.xml",
+      "sha256": "3001edd3a465209a5f1dcc8a69cdc2d6c50f30bb54cfb6e723b2789330c2fec6",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "global-attributes.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/global-attributes.xml",
+      "sha256": "ad5885556d56c0777b995d5936fd0570d866cd2a10de5258a371a20a0d924f23",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "global-bitmaps.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/global-bitmaps.xml",
+      "sha256": "faf41aa7b82fd36bdc909000ead75a75a7b3f554af898eacdcabb02cd3b00a29",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "global-enums.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/global-enums.xml",
+      "sha256": "c12c120cdba45e56934b06d7e0c98676375e33d91277a947398b79a8a684dde7",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "global-structs.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/global-structs.xml",
+      "sha256": "f658a535ebc2b1a68ac76ee9a826feb42a57fc4da295a1445bea38d2f2930e5a",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "group-key-mgmt-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/group-key-mgmt-cluster.xml",
+      "sha256": "8331109f820c4a42900603f4d44ab05df39b1b9ed08a13d0d6326491ac475b85",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "groupcast-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/groupcast-cluster.xml",
+      "sha256": "681b2f444df62aca9de5279555e2034f58299d9b9cfd4d9ba9ad3d498f9303af",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "groups-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/groups-cluster.xml",
+      "sha256": "78dc6a15bc6bc6a26b5bc67013d95d8d5264c1e63dc9f6b1395f50df5baeff13",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "humidistat-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/humidistat-cluster.xml",
+      "sha256": "a69d8e8479ce79065ee29e065f1ffe39b195e0ca6f453544b540c9d3a60079dc",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "icd-management-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/icd-management-cluster.xml",
+      "sha256": "e35362b95b6d87153a541a6d77d8fc4a558cb2b9f267c96be071ee0640a480bc",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "identify-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/identify-cluster.xml",
+      "sha256": "10455cd545aae2392d8312435d232a9f8cbfbb979f403b1ca59ab11372c5f334",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "illuminance-measurement-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/illuminance-measurement-cluster.xml",
+      "sha256": "644bdbdd5cbf729c02d37508dfb78176cb8c3d44dff40cfd4aeb797cabe12d84",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "joint-fabric-administrator-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/joint-fabric-administrator-cluster.xml",
+      "sha256": "d54ebc389ffd525b97f5824ef86191cf67e2ebd8d35c1ea6170cefa432afee6a",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "joint-fabric-datastore-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/joint-fabric-datastore-cluster.xml",
+      "sha256": "c10a74259da9522cc89427b0b500be1c47c3b0b5fd6e927dde1a38932031161b",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "keypad-input-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/keypad-input-cluster.xml",
+      "sha256": "ccbb9d868fce1e817b487c12852b0ec69c596dcd5e0244d4b1fb0edec9d8b780",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "laundry-dryer-controls-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/laundry-dryer-controls-cluster.xml",
+      "sha256": "2ec93becc0517ff0b8476bedd34489fa3819e185fc4c962998d7e611ba158528",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "laundry-washer-mode-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/laundry-washer-mode-cluster.xml",
+      "sha256": "9b4ec8dfe94e8a2c8141f17f0009dc606c81ae61df91c732ffbd45c6f09417ac",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "level-control-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/level-control-cluster.xml",
+      "sha256": "243ff9dfe51ab9ffac38800cee8c5e33b93c2df1e15f93b08a51fcbd366ea99f",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "localization-configuration-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/localization-configuration-cluster.xml",
+      "sha256": "8b8bda24c6e831bfe4a4a072cbf0eb7f36e0341d0929ca1151c3c7e9eade1df4",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "low-power-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/low-power-cluster.xml",
+      "sha256": "e93ecbf98bd4f3f264801033b1c47b8fcc5aec87784b5c8c56aed91eef12a14a",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "matter-devices.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/matter-devices.xml",
+      "sha256": "42d9f5badfe7de600be24fbb38f1f43fb3357f2822f2845a378d88241e677dc1",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "measurement-and-sensing.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/measurement-and-sensing.xml",
+      "sha256": "661ba0901788ff93ff631b27a1feff87659ce2698149db9b6f8612f4f175aa80",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "media-file-management-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/media-file-management-cluster.xml",
+      "sha256": "2a789869a1b916744c2548ddbc361752ac0a30dcdb129ebc317182d038050b89",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "media-input-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/media-input-cluster.xml",
+      "sha256": "8a346ff086e7cc0203ce1ce462f8b6dd9404a2c29450ab77c718e2e806f58354",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "media-playback-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/media-playback-cluster.xml",
+      "sha256": "789c785eedfc4fb30750572b0a9ad6c0de71c6d2e6b21fc2e08b41b99451db64",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "messages-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/messages-cluster.xml",
+      "sha256": "37c1d507a7f8754cbd0df65486f348ea67d2b7fc1c7252ef30498034d04c6d70",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "meter-identification-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/meter-identification-cluster.xml",
+      "sha256": "33bef88820614cf4cc6503e5e857df29c2a9e7a72fe111fc190d71a8e45f08e6",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "microwave-oven-control-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/microwave-oven-control-cluster.xml",
+      "sha256": "92fd535920ff5a076fb81da8f648947d039514a89b1ad7a927a46ecde5a43ead",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "microwave-oven-mode-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/microwave-oven-mode-cluster.xml",
+      "sha256": "5e18d8cd17d933fbecc8133b5eea6330b674d4f26afabc71a4b5d59656264f7d",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "mode-base-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/mode-base-cluster.xml",
+      "sha256": "9bfa1b84199a50e82f07778687b0985153cfde01bb14c619ecd86312c59d810e",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "mode-select-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/mode-select-cluster.xml",
+      "sha256": "a65e2438e3ec810698e536864f0ae4709acc08fc183fdbd12c3e1a287209ac14",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "network-commissioning-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/network-commissioning-cluster.xml",
+      "sha256": "f64ebf662005dcf973f5826baa7d182309152bcf0d39c0a95e582fb2dc0fa4f1",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "network-identity-management-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/network-identity-management-cluster.xml",
+      "sha256": "c624edc0bfea9fdff6ecc4dd378a913c636b54caeafb237dfcd2c8344216d013",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "occupancy-sensing-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/occupancy-sensing-cluster.xml",
+      "sha256": "6c008b9b12bb25de91ce93b9aee3c13f3f76bf19d9519759e6d8eb578e86bed9",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "onoff-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/onoff-cluster.xml",
+      "sha256": "f45404f40b0cf6ca79a7650d31c5ec88e5081206abbbd4cbe743f79d02a6b5af",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "operational-credentials-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/operational-credentials-cluster.xml",
+      "sha256": "4d69df04bf9c5d53e66444aa5873bc2a76d701b4eb9fe332dd00de3e25b3eb4c",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "operational-state-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/operational-state-cluster.xml",
+      "sha256": "257cb2c3ca93933cb70a0372b82d79c34267dc927de0feed02cea2f03796ef70",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "operational-state-oven-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/operational-state-oven-cluster.xml",
+      "sha256": "c0e20a82e4dd43f9a438ada88b9c7023ac34a2460a3308d2c43ea3cad7bbb249",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "operational-state-rvc-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/operational-state-rvc-cluster.xml",
+      "sha256": "e5affc72b95fc0f80b80fd87e67b5dccc035784d8f6b14f1385e4f9832655941",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "ota-provider-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/ota-provider-cluster.xml",
+      "sha256": "47f0cac1430036fb79069c635db1335cdb1586db154f1b4a811b818d2c4f03f2",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "ota-requestor-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/ota-requestor-cluster.xml",
+      "sha256": "be8b48935cab25dc6b05631d6cf0c32bf064c0512763676477ec2d675c9064c7",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "oven-mode-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/oven-mode-cluster.xml",
+      "sha256": "c48cc853fa23574c99ddb5f421b501d0cb571e03fdce2ee08d0e040b2793bd2e",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "power-source-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/power-source-cluster.xml",
+      "sha256": "9c236bfa34789fd42b9d247b6d9a74dbec4fe4f81b5b3a2a517deeb28b9b516d",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "power-source-configuration-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/power-source-configuration-cluster.xml",
+      "sha256": "3108c463f3395f52c4576a4aa5d811c5e0bd36b0376036047f27cae4435574b2",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "power-topology-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/power-topology-cluster.xml",
+      "sha256": "de97f9139ff94374d67d0e4b9446d2839b1b6ace4a4cc4d45b4141e948de34ac",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "pressure-measurement-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/pressure-measurement-cluster.xml",
+      "sha256": "a07c0065e90c557658f512bb823cc0fa18dc80a046ec824995613170679062ab",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "proximity-ranging-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/proximity-ranging-cluster.xml",
+      "sha256": "f9a10c3ecf76685c3d4ecc69afe0f73e84732f771e7da658e175619f7a831411",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "proxy-configuration-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/proxy-configuration-cluster.xml",
+      "sha256": "df0955bafc574563e4d8df3384d126d605bdea7148bf631c39c8f684f801606b",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "proxy-discovery-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/proxy-discovery-cluster.xml",
+      "sha256": "f462f7ed92c06639bdd47595ae5c0fc3eaf690f117189c77e8a4205d704d5ca2",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "proxy-valid-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/proxy-valid-cluster.xml",
+      "sha256": "3d6f117331d1563208e2386205675b9373c18d122454a993012831e5abfe27ee",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "pump-configuration-and-control-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/pump-configuration-and-control-cluster.xml",
+      "sha256": "c9b9a6831251483dc30a1fa949e0146609836e02d8a36ceb9f8ff7cb4a8492c1",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "push-av-stream-transport-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/push-av-stream-transport-cluster.xml",
+      "sha256": "83d79b48da530b57a87b269b0a36521e75e5d3bfc40b8029dc08a198791f7f66",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "pwm-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/pwm-cluster.xml",
+      "sha256": "8f393f8e0b0aec0ee94580ebc45d8c73e9ec5b07fa849dce31541defa65e32d7",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "refrigerator-alarm.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/refrigerator-alarm.xml",
+      "sha256": "b94fd092f511abca84056e1a219b9788e817a1836969428fb5967adedc90c3ca",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "refrigerator-and-temperature-controlled-cabinet-mode-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/refrigerator-and-temperature-controlled-cabinet-mode-cluster.xml",
+      "sha256": "fccc62a003b9761c0e60375955d44b50bf8c42f85170edfbac64555db923998a",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "relative-humidity-measurement-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/relative-humidity-measurement-cluster.xml",
+      "sha256": "0072c26e00ed795163174ca174963919f918937f76fc677009c93e06ece48670",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "resource-monitoring-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/resource-monitoring-cluster.xml",
+      "sha256": "607c02b5a0ecf40933a7bf1ea42b6f7577f674539ea5101570753bebf1e64b18",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "rvc-clean-mode-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/rvc-clean-mode-cluster.xml",
+      "sha256": "8a6a5ee85ef47819ba778900711be8d479ae1c603573d2f796f9bae39f421563",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "rvc-run-mode-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/rvc-run-mode-cluster.xml",
+      "sha256": "f8535137a499d02449b92e8972165d768635cf8f0a9137727b7173c832daa982",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "sample-mei-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/sample-mei-cluster.xml",
+      "sha256": "0948377219a1ae1106156c4a7b82bd2633ec665fc4fcb508d8bf11af972016ae",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "scene.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/scene.xml",
+      "sha256": "adba2d0a4af976968ac0c6bb14ac4d57a5c57f4f3c5807052c846f7564c2c74c",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "semantic-tag-namespace-enums.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/semantic-tag-namespace-enums.xml",
+      "sha256": "d7a3c7f94d206930a41eded7b507d4cbd684f0dc05ea2a3bbb252ed91daadee7",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "service-area-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/service-area-cluster.xml",
+      "sha256": "15ff6743664bf7678495a88b8306db4751613fc95cafc655dac386a8c281f0e9",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "smoke-co-alarm-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/smoke-co-alarm-cluster.xml",
+      "sha256": "6391ad194f20a4f55c1c682415a4659fa62788c2580bd03972011a30a45fe6d7",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "software-diagnostics-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/software-diagnostics-cluster.xml",
+      "sha256": "f97f36a359302cd9a5cf62515d67783c7416f71619608bae4b2fa81ee3d6abc9",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "soil-measurement-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/soil-measurement-cluster.xml",
+      "sha256": "6474d6889fb64fb721b0914c25522b13400ab4978061fa0738e19dac99ea213f",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "switch-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/switch-cluster.xml",
+      "sha256": "afa1da8b4c7a2f522ea0d5ecc14f32cb4251c964a520e6e4795d5a9fe371f6c3",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "target-navigator-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/target-navigator-cluster.xml",
+      "sha256": "752374414b95200df1a98ebd8f125b84d1fba7036a36ea8ccd0b46be70783732",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "temperature-control-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/temperature-control-cluster.xml",
+      "sha256": "b1454ba3d0968ef67a22b9e4b5cae40e9e9a977db1a99e2518f66da3e8d6b3bf",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "temperature-controlled-cabinet-topology-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/temperature-controlled-cabinet-topology-cluster.xml",
+      "sha256": "b2cb09f4e2f327d066c47f33749c4a1834ceb81b14e47d03d69e515303b05e8a",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "temperature-measurement-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/temperature-measurement-cluster.xml",
+      "sha256": "98f4a69b74cf8af87a01e5de4cb551240cc6746be719e7c4e5929ffe4e532e83",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "test-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/test-cluster.xml",
+      "sha256": "a8b69811fc1db79f4b78310745484edf32923f439a3a8d9f55d9fef5a2a9ee79",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "test-hidden-manufacturer-specific-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/test-hidden-manufacturer-specific-cluster.xml",
+      "sha256": "96667cb48f9813162769c67cbb89c52694489b0c5dbc210aecdc41d9d7cb194f",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "thermostat-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/thermostat-cluster.xml",
+      "sha256": "f412f8d080b8eb03dc310ffeb074da730e58f4d8b485e78909916644129d0d10",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "thermostat-user-interface-configuration-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/thermostat-user-interface-configuration-cluster.xml",
+      "sha256": "fcd0931aa8f95f4268f3fd45d93a651fa6ee89f94cfa073dde3032556fa65b14",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "thread-border-router-management-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/thread-border-router-management-cluster.xml",
+      "sha256": "90ff85b12c9f10518d29a2253278210f0c2a56fb65b6165fdeea56220f70c2d9",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "thread-network-diagnostics-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/thread-network-diagnostics-cluster.xml",
+      "sha256": "0c2997f6ac42a99e523d2e57773033834ef77a91ce06bfd06d99c0d16b25a1d4",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "thread-network-directory-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/thread-network-directory-cluster.xml",
+      "sha256": "5ce616bf7a873e6b1d037c372a6e2448ee59af8c452b5d42d5ab51ef18949e9e",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "time-format-localization-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/time-format-localization-cluster.xml",
+      "sha256": "a09b876297d3e9bb0a0f5ca6d6e42f40c486af55beda0ac9cd73052e4358b149",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "time-synchronization-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/time-synchronization-cluster.xml",
+      "sha256": "52d1c6b4ee33fb6c1cee31f390698ce1c192ca290acda87cfa201692e83c95c7",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "tls-certificate-management-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/tls-certificate-management-cluster.xml",
+      "sha256": "439573303564eae3f6c8a5cc10b6857af57a470c5590a2bfadce8090dea3f17b",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "tls-client-management-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/tls-client-management-cluster.xml",
+      "sha256": "717ba638e4f9d0ee0046d79b04b325e31664fcaf79d7ec3a13e8529871ca1d40",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "unit-localization-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/unit-localization-cluster.xml",
+      "sha256": "18e3c12fcf1bac4a88d074cf8571eb1bdd452828f4fa118812f9534f4c35290b",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "user-label-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/user-label-cluster.xml",
+      "sha256": "0326ae9f420259f6743765242856cf067ca1a7db2b8c0160f1e69bc56ccbe782",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "valve-configuration-and-control-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/valve-configuration-and-control-cluster.xml",
+      "sha256": "7dd31ecd804080db9d09412c9ea875cb3d030e5d4f98ddef3153b24cc3d2547a",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "wake-on-lan-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/wake-on-lan-cluster.xml",
+      "sha256": "e9dd7b8ebab62deb098b4b525776e4d6dc829b9c8c749edc2c388a992aa3e6e7",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "washer-controls-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/washer-controls-cluster.xml",
+      "sha256": "740733f2c8572f358e10cf642fe81b5f7feadcb4d91f08411ce8bd37004ab2c2",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "water-heater-management-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/water-heater-management-cluster.xml",
+      "sha256": "4b1a61913807c6d1ada143267fff7348990f5ce8494c9e69b31592e4f9aabec0",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "water-heater-mode-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/water-heater-mode-cluster.xml",
+      "sha256": "361576344cf30c902e136e256fad243581f42844a6a814451569eb0e7aa1c458",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "webrtc-provider-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/webrtc-provider-cluster.xml",
+      "sha256": "f95d4062db5da075d86a42b2f59c733deabd55fa2bf137b5a16d562189e997d7",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "webrtc-requestor-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/webrtc-requestor-cluster.xml",
+      "sha256": "dcf146bed35e8281190eafef15b17f7d3126f96f1978098b1566dd64f922e80a",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "wifi-network-diagnostics-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/wifi-network-diagnostics-cluster.xml",
+      "sha256": "872a8ba6cc406f28414aecad530a033e80fd94d0a17ba380ab7bf95716d9b147",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "wifi-network-management-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/wifi-network-management-cluster.xml",
+      "sha256": "df1493c0e2b61378aabde2a6a36a8fb07755a881c947f2168852b6b62617b402",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "window-covering.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/window-covering.xml",
+      "sha256": "1ae4ce20a143779c3a7bd119f3cec342d40ddcb95f3bfa52903a1f9b75078a08",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "zone-management-cluster.xml",
+      "path": "src/app/zap-templates/zcl/data-model/chip/zone-management-cluster.xml",
+      "sha256": "ddbf07de2d5e6492383ec74131b89c2359474e5c1fd90a8ff92a01a05e605391",
+      "license": "Apache-2.0"
+    }
+  ],
+  "excluded": [
+    {
+      "file": "clusters-extensions.xml",
+      "reason": "extends standard clusters with test-vendor attributes (clusterExtension); importing it would mix them into the standard definitions"
+    },
+    {
+      "file": "laundry-washer-controls-cluster.xml",
+      "reason": "listed in zcl.json but absent from the SDK tree at this commit; the cluster is defined in washer-controls-cluster.xml"
     }
   ]
 }

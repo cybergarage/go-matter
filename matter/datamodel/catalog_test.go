@@ -13,10 +13,10 @@ func TestCatalogCoverageAndProvenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Provenance.SDKTag != "v1.6.1.0" || c.Provenance.SourceSHA != "3bcdd56ba54fb88b2afb4bfef575014671df7aa7" || len(c.Provenance.Inputs) != 13 {
+	if c.Provenance.SDKTag != "v1.6.1.0" || c.Provenance.SourceSHA != "3bcdd56ba54fb88b2afb4bfef575014671df7aa7" || len(c.Provenance.Inputs) != 157 {
 		t.Fatal("unexpected provenance")
 	}
-	if len(c.Clusters) != 7 || len(c.DeviceTypes) != 98 || len(c.Types) != 140 || len(c.Globals) != 5 {
+	if len(c.Clusters) != 157 || len(c.DeviceTypes) != 98 || len(c.Types) != 697 || len(c.Globals) != 5 {
 		t.Fatal("coverage changed without fixture review")
 	}
 	if _, ok := c.Cluster(0x9999); ok {
@@ -217,5 +217,38 @@ func TestLightingSchemasKeepScopedTypesAndCommandFields(t *testing.T) {
 	}
 	if _, ok := color.Definition.Child("features"); !ok {
 		t.Fatal("Color Control features lost")
+	}
+}
+
+// TestEveryDeviceTypeRequirementResolves checks that each cluster a device
+// type includes is in the catalog, by its name.
+func TestEveryDeviceTypeRequirementResolves(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var walk func(e Element) int
+	walk = func(e Element) int {
+		n := 0
+		if e.Name == "include" {
+			n++
+			if _, ok := c.ClusterByName(e.Property("cluster")); !ok {
+				t.Errorf("a device type includes %q, which is not in the catalog", e.Property("cluster"))
+			}
+		}
+		for _, child := range e.Children {
+			n += walk(child)
+		}
+		return n
+	}
+	includes := 0
+	for _, dt := range c.DeviceTypes {
+		includes += walk(dt.Definition)
+	}
+	if includes < 500 {
+		t.Fatalf("%d cluster requirements, want the SDK's", includes)
+	}
+	if cl, ok := c.ClusterByName("Wake On LAN"); !ok || cl.ID != 0x0503 {
+		t.Fatalf("ClusterByName(Wake On LAN) = %+v, %v", cl.ID, ok)
 	}
 }

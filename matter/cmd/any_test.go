@@ -68,7 +68,7 @@ func TestInvokeFieldsErrors(t *testing.T) {
 		message string
 	}{
 		{"both flags", 0x0008, 0, "350118", []string{"Level=1"}, nil, "cannot be used together"},
-		{"cluster outside the catalog", 0x0003, 0, "", []string{"IdentifyTime=5"}, command.ErrUnknownCommand, ""},
+		{"cluster outside the catalog", 0x1234, 0, "", []string{"IdentifyTime=5"}, command.ErrUnknownCommand, ""},
 		{"no equals sign", 0x0008, 0, "", []string{"Level"}, nil, "expected name=value"},
 		{"unknown field", 0x0008, 0, "", []string{"Brightness=1"}, command.ErrUnknownField, ""},
 		{"field given twice", 0x0008, 0, "", []string{"Level=1", "level=2"}, nil, "more than once"},

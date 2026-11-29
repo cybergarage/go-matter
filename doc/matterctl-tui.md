@@ -287,8 +287,8 @@ Server cluster details show AttributeList, AcceptedCommandList,
 GeneratedCommandList, FeatureMap raw bits, ClusterRevision and acquisition time.
 Revision differences are labelled; feature/conformance expressions are not
 interpreted. Descriptor and Basic Information ZAP inputs were individually
-reviewed as Apache-2.0 at the existing pinned SDK commit. Coverage expands only
-to 5 clusters / 126 types; device profiles and globals remain 98 / 5. Swift's
+reviewed as Apache-2.0 at the existing pinned SDK commit; the catalog now holds
+every cluster of the SDK 1.6.1 (157 clusters / 697 types, 98 device profiles, 5 globals). Swift's
 stage-1 vendored snapshot remains pinned to its existing three-cluster producer.
 
 Each observed attribute row allows an explicitly confirmed read attempt. Scalar

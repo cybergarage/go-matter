@@ -167,7 +167,12 @@ func New(catalog *datamodel.Catalog, clusterID im.ClusterID, commandID im.Comman
 		Timed:       cmd.Timed,
 	}
 	seen := map[uint8]bool{}
-	for index, arg := range cmd.Definition.NamedChildren(argElement) {
+	args := cmd.Definition.NamedChildren(argElement)
+	positional := idsCollide(args)
+	for index, arg := range args {
+		if positional {
+			arg = withoutID(arg)
+		}
 		f, err := newField(catalog, clusterID, arg, index)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %s %s: %w", ErrInvalidSchema, cluster.Name, cmd.Name, err)
@@ -202,6 +207,9 @@ func parseUnsigned(s string, bits int) (uint64, error) {
 	return strconv.ParseUint(s, base, bits)
 }
 
+// parseSigned parses a signed bound. A hexadecimal one may be written as
+// the two's complement of the type's width, such as 0xC000000000000001,
+// -2^62+1, for the power_mw minimum of the SDK 1.6.1.
 func parseSigned(s string, bits int) (int64, error) {
 	s = strings.TrimSpace(s)
 	sign := ""
@@ -214,7 +222,17 @@ func parseSigned(s string, bits int) (int64, error) {
 		base = 16
 		s = s[2:]
 	}
-	return strconv.ParseInt(sign+s, base, bits)
+	n, err := strconv.ParseInt(sign+s, base, bits)
+	if err == nil || base != 16 || sign != "" {
+		return n, err
+	}
+	u, uerr := strconv.ParseUint(s, 16, bits)
+	if uerr != nil {
+		return n, err
+	}
+	// Sign-extend the bits-wide two's complement.
+	shift := 64 - bits
+	return int64(u<<shift) >> shift, nil // nolint: gosec // a two's complement
 }
 
 func boolProperty(e datamodel.Element, name string) (bool, error) {
@@ -227,6 +245,48 @@ func boolProperty(e datamodel.Element, name string) (bool, error) {
 		return false, fmt.Errorf("unsupported %s value", name)
 	}
 }
+
+// idsCollide reports whether the fields of a command are numbered by id
+// only, and two have the same: the SDK 1.6.1 numbers the three fields of
+// Thermostat's AtomicRequest all id 0, which are 0, 1 and 2 by their
+// position, as the specification numbers them.
+func idsCollide(args []datamodel.Element) bool {
+	seen := map[string]bool{}
+	for _, arg := range args {
+		if arg.Property("fieldId") != "" {
+			return false
+		}
+		id := arg.Property("id")
+		if id == "" {
+			continue
+		}
+		if seen[id] {
+			return true
+		}
+		seen[id] = true
+	}
+	return false
+}
+
+// withoutID returns a copy of a field's definition without its id, which
+// is then numbered by its position.
+func withoutID(arg datamodel.Element) datamodel.Element {
+	attrs := make([]datamodel.XMLAttribute, 0, len(arg.Attributes))
+	for _, a := range arg.Attributes {
+		if a.Name != "id" {
+			attrs = append(attrs, a)
+		}
+	}
+	arg.Attributes = attrs
+	return arg
+}
+
+// Why a list or a structure field is left out.
+const (
+	unsupportedSuffix = " fields are not supported"
+	unsupportedList   = "list" + unsupportedSuffix
+	unsupportedStruct = "struct" + unsupportedSuffix
+)
 
 // fieldID returns the context tag of a command field. The SDK files write it
 // as fieldId or as id; a file which writes neither numbers the fields by
@@ -276,7 +336,7 @@ func newField(catalog *datamodel.Catalog, clusterID im.ClusterID, arg datamodel.
 		return f, fmt.Errorf("%s: %w", f.Name, err)
 	}
 	if array {
-		f.Unsupported = "list fields are not supported"
+		f.Unsupported = unsupportedList
 		return f, nil
 	}
 	typ, ok := catalog.Type(f.Type, clusterID)
@@ -294,7 +354,7 @@ func newField(catalog *datamodel.Catalog, clusterID im.ClusterID, arg datamodel.
 			return f, fmt.Errorf("%s: %w", f.Name, err)
 		}
 	default:
-		f.Unsupported = typ.Kind + " fields are not supported"
+		f.Unsupported = typ.Kind + unsupportedSuffix
 		return f, nil
 	}
 	if err := setBounds(&f, arg); err != nil {
@@ -381,14 +441,14 @@ func setBounds(f *Field, arg datamodel.Element) error {
 	switch f.Kind {
 	case KindSigned:
 		if v := arg.Property("min"); v != "" {
-			n, err := parseSigned(v, 64)
+			n, err := parseSigned(v, f.Bits)
 			if err != nil || n < f.Min {
 				return errors.New("unresolved minimum")
 			}
 			f.Min = n
 		}
 		if v := arg.Property("max"); v != "" {
-			n, err := parseSigned(v, 64)
+			n, err := parseSigned(v, f.Bits)
 			if err != nil || n > f.Max {
 				return errors.New("unresolved maximum")
 			}

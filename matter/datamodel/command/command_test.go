@@ -69,9 +69,11 @@ func TestEveryRequestCommandOfTheCatalogHasASchema(t *testing.T) {
 					t.Errorf("%s %s: fields are not in ID order", cluster.Name, cmd.Name)
 				}
 				if f.Kind == KindUnsupported {
-					unsupported++
-					if f.Unsupported == "" {
-						t.Errorf("%s %s %s: no reason", cluster.Name, cmd.Name, f.Name)
+					// Lists and structures are the only fields left out;
+					// another reason means a new kind of field needs a look.
+					if f.Unsupported != unsupportedList && f.Unsupported != unsupportedStruct {
+						unsupported++
+						t.Errorf("%s %s %s: unsupported: %q", cluster.Name, cmd.Name, f.Name, f.Unsupported)
 					}
 				}
 			}
@@ -80,10 +82,8 @@ func TestEveryRequestCommandOfTheCatalogHasASchema(t *testing.T) {
 	if commands == 0 || fields == 0 {
 		t.Fatal("no request commands found")
 	}
-	// Lists and structures are the only fields left out; a rise means a new
-	// kind of field needs a look.
-	if unsupported > 4 {
-		t.Fatalf("%d of %d fields are unsupported", unsupported, fields)
+	if 0 < unsupported {
+		t.Fatalf("%d of %d fields are unsupported for another reason than a list or a structure", unsupported, fields)
 	}
 }
 
