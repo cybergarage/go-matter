@@ -22,13 +22,11 @@ work with Google Home and Amazon Alexa and to fix its API.
 | Access control | Implemented: the ACL is checked on every request (Access Control) |
 | Interaction Model server | Read, Write (with list appends), Invoke, timed interactions, Subscribe, group messages, events; reports and writes in chunks when they do not fit one message |
 | Root node clusters | Basic Information, Descriptor, General Commissioning, General Diagnostics (with test event triggers), Operational Credentials, Access Control, Administrator Commissioning, Group Key Management |
+| Root node events | StartUp, ShutDown and Leave (Basic Information), BootReason (General Diagnostics), AccessControlEntryChanged (Access Control) |
 | Application clusters | On/Off, Identify, Groups, Scenes Management (`matter/device/cluster`) |
 
 Not implemented yet:
 
-- The mandatory events of the root node (StartUp, ShutDown, Leave, BootReason,
-  AccessControlEntryChanged): the Interaction Model server keeps and reports
-  events, but the device emits none yet
 - Data version filters
 - The Network Commissioning cluster, and clusters other than those above
 - Checking an endpoint against the requirements of its device types
@@ -212,6 +210,20 @@ them to Reads and subscriptions (Matter Core 7.14, 8.4, 8.5):
   their numbers, after the attributes, in chunks like them. A subscription
   then reports each event once, in its next report, at once when its path
   is urgent.
+
+A `Device` emits the events of its root node:
+
+| Event | When |
+|-------|------|
+| StartUp (Basic Information, critical) | `Start`, with the SoftwareVersion |
+| BootReason (General Diagnostics, critical) | `Start`, with what `WithBootReason` set, Unspecified by default |
+| ShutDown (Basic Information, critical) | `Stop`; a subscriber may not get it before the device stops |
+| Leave (Basic Information, info) | RemoveFabric, before the fabric goes, with its index |
+| AccessControlEntryChanged (Access Control, info, fabric-sensitive) | AddNOC's entry for the administrator (by passcode ID 0), and each entry a write of the ACL removes or adds (by the writer's node ID over CASE) |
+
+It numbers them after those of its boots before: its store counts each
+reservation of 1000 event numbers in the persistent counter
+`event-number`, so a device which restarts starts at the next one.
 
 ## Message reliability
 

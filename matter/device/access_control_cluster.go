@@ -214,12 +214,14 @@ func (ac *accessControl) writeACL(req *im.AttributeWriteRequest) im.Status {
 	if tx := oc.armedLocked(); tx != nil {
 		w = tx
 	}
+	current, err := w.LoadACL(fabricIndex)
+	if err != nil {
+		return im.StatusFailure
+	}
+	added, removed := entries, current
 	if req.Append {
-		current, err := w.LoadACL(fabricIndex)
-		if err != nil {
-			return im.StatusFailure
-		}
 		entries = append(current, entries...)
+		removed = nil
 	}
 	if accessControlEntriesPerFabric < len(entries) {
 		return im.StatusResourceExhausted
@@ -228,7 +230,20 @@ func (ac *accessControl) writeACL(req *im.AttributeWriteRequest) im.Status {
 		log.Errorf("device: write the ACL of fabric %d: %v", fabricIndex, err)
 		return im.StatusFailure
 	}
+	emitACLChanges(oc.events, fabricIndex, ac.admin(req.Session), removed, added)
 	return im.StatusSuccess
+}
+
+// admin returns who writes the ACL on sess: the peer of a CASE session,
+// or the commissioner of the commissioning window's PASE session, whose
+// passcode ID is 0 (9.10.7.1).
+func (ac *accessControl) admin(sess im.SecureSession) aclAdmin {
+	if ac.oc.lookup != nil {
+		if info := ac.oc.lookup(sess); info.isCASE {
+			return aclAdmin{nodeID: info.peerNodeID, overCASE: true, passcodeID: 0}
+		}
+	}
+	return aclAdmin{nodeID: 0, overCASE: false, passcodeID: 0}
 }
 
 // decodeACLEntry decodes the AccessControlEntryStruct dec has just

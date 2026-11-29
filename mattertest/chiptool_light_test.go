@@ -134,6 +134,35 @@ func TestChipToolReadsEveryAttribute(t *testing.T) {
 	}
 }
 
+// TestChipToolReadsTheRootNodeEvents has chip-tool read the events the
+// device emits: StartUp when it started, and the AccessControlEntryChanged
+// of the entry AddNOC gave chip-tool.
+func TestChipToolReadsTheRootNodeEvents(t *testing.T) {
+	chipTool := lookupChipTool(t)
+	d := startChipToolDevice(t)
+	d.addOnOffLight(t)
+	chipTool.pair(t, d.nodeID, chipToolPasscode, d.discriminator)
+	node := nodeArg(d.nodeID)
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"basicinformation", "read-event", "start-up", node, "0"}, []string{"Cluster: 0x0000_0028 Event 0x0000_0000", "SoftwareVersion: "}},
+		{[]string{"generaldiagnostics", "read-event", "boot-reason", node, "0"}, []string{"Cluster: 0x0000_0033 Event 0x0000_0003", "BootReason: "}},
+		{[]string{"accesscontrol", "read-event", "access-control-entry-changed", node, "0"}, []string{"Cluster: 0x0000_001F Event 0x0000_0000", "ChangeType: 1"}},
+	} {
+		out, err := chipTool.run(t, tc.args...)
+		if err != nil {
+			t.Fatalf("chip-tool %s: %v", strings.Join(tc.args[:3], " "), err)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(out, want) {
+				t.Errorf("chip-tool %s did not print %q", strings.Join(tc.args[:3], " "), want)
+			}
+		}
+	}
+}
+
 // TestChipToolRecallsScene has chip-tool store the light's state as a
 // scene, and recall it after the light changed.
 func TestChipToolRecallsScene(t *testing.T) {

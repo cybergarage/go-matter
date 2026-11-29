@@ -8,7 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **Device: events.** The Interaction Model server keeps the events a node emits (`Server.EmitEvent`, declared with `HandleEvent`) and reports them: a Read and a subscription's priming report carry the events of their event paths from their EventMin on, and a subscription reports each event once, at once when its path is urgent. Events are numbered from a reservation the node persists (`SetEventNumbering`), timestamped in epoch milliseconds, kept per priority, checked against the access of the reader, and a fabric-sensitive event is reported only to its fabric. The device does not emit the root node's events yet.
+- **Device: events.** The Interaction Model server keeps the events a node emits (`Server.EmitEvent`, declared with `HandleEvent`) and reports them: a Read and a subscription's priming report carry the events of their event paths from their EventMin on, and a subscription reports each event once, at once when its path is urgent. Events are numbered from a reservation the node persists (`SetEventNumbering`), timestamped in epoch milliseconds, kept per priority, checked against the access of the reader, and a fabric-sensitive event is reported only to its fabric.
+- **Device: the root node's events.** A device emits StartUp and BootReason (`WithBootReason`) when it starts, ShutDown when it stops, Leave before RemoveFabric removes a fabric, and an AccessControlEntryChanged event, to the fabric of the ACL only, for the entry AddNOC gives the administrator and for each entry a write of the ACL removes or adds. It numbers its events after those of its boots before, with the persistent counter `event-number` of its store.
 
 ### Fixed
 
