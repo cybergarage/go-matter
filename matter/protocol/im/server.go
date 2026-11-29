@@ -160,8 +160,8 @@ type AttributePath struct {
 // interactions a peer sends over a secure session with the command
 // handlers and attribute readers registered with it (Matter Core 8).
 //
-// It answers a Read with a single ReportDataMessage, so it cannot report
-// more data than fits in one message, and a Write with the status of each
+// It answers a Read with ReportDataMessages, in chunks when the data does
+// not fit one message (8.4.3.4), and a Write with the status of each
 // write; it answers the other interactions with a StatusResponse of
 // StatusInvalidAction.
 type Server struct {
@@ -442,11 +442,18 @@ func (s *Server) serveRead(sess SecureSession, exchange message.ExchangeID, body
 		}
 		return &decodeError{fmt.Errorf("im: decode ReadRequest: %w", err)}
 	}
-	payload, err := encodeReportData(s.readReports(sess, paths, fabricFiltered, nil))
+	chunks, err := encodeReportData(s.readReports(sess, paths, fabricFiltered, nil), nil, true)
 	if err != nil {
 		return err
 	}
-	return sendIMResponse(sess, exchange, message.ReportDataMessage, payload)
+	if 1 < len(chunks) {
+		// The peer acknowledges each chunk with a StatusResponse, which
+		// serveStatusResponse answers with the next.
+		s.subs.mutex.Lock()
+		s.subs.reads[pendingKey{sess: sess, exchange: exchange}] = chunks[1:]
+		s.subs.mutex.Unlock()
+	}
+	return sendIMResponse(sess, exchange, message.ReportDataMessage, chunks[0])
 }
 
 // readReports reads the attributes of the requested paths for sess, only

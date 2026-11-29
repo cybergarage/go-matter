@@ -16,7 +16,6 @@ package im
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/cybergarage/go-matter/matter/encoding/tlv"
 )
@@ -408,69 +407,4 @@ func encodeAttributePathIB(enc tlv.Encoder, tag tlv.Tag, p AttributePath) error 
 		return err
 	}
 	return enc.EndContainer()
-}
-
-// encodeReportData encodes a ReportDataMessage (10.7.3) which answers a
-// Read in one message, so it sets SuppressResponse.
-func encodeReportData(reports []attributeReport) ([]byte, error) {
-	return encodeReportDataMessage(reports, nil, true)
-}
-
-// encodeReportDataMessage encodes a ReportDataMessage with the
-// subscription it reports for, if any, and whether the receiver answers
-// it with a StatusResponse: a subscription's reports ask it to.
-func encodeReportDataMessage(reports []attributeReport, subscriptionID *uint32, suppressResponse bool) ([]byte, error) {
-	enc := tlv.NewEncoder()
-	enc.BeginStructure(tlv.NewAnonymousTag())
-	if subscriptionID != nil {
-		enc.PutUnsigned4(tlv.NewContextTag(0), *subscriptionID)
-	}
-	enc.BeginArray(tlv.NewContextTag(1)) // attribute-reports
-	for _, r := range reports {
-		status := r.status
-		var value []byte
-		if status == StatusSuccess {
-			if r.read == nil {
-				status = StatusUnsupportedAttribute
-			} else {
-				valueEnc := tlv.NewEncoder()
-				status = r.read(valueEnc, tlv.NewContextTag(2))
-				value = valueEnc.Bytes()
-			}
-		}
-		enc.BeginStructure(tlv.NewAnonymousTag()) // AttributeReportIB
-		if status == StatusSuccess {
-			enc.BeginStructure(tlv.NewContextTag(1))  // AttributeDataIB
-			enc.PutUnsigned4(tlv.NewContextTag(0), 0) // DataVersion
-			if err := encodeAttributePathIB(enc, tlv.NewContextTag(1), r.path); err != nil {
-				return nil, err
-			}
-			enc.Raw(value)
-		} else {
-			enc.BeginStructure(tlv.NewContextTag(0)) // AttributeStatusIB
-			if err := encodeAttributePathIB(enc, tlv.NewContextTag(0), r.path); err != nil {
-				return nil, err
-			}
-			if err := encodeStatusIB(enc, tlv.NewContextTag(1), status, nil); err != nil {
-				return nil, err
-			}
-		}
-		if err := enc.EndContainer(); err != nil { // AttributeDataIB / AttributeStatusIB
-			return nil, err
-		}
-		if err := enc.EndContainer(); err != nil { // AttributeReportIB
-			return nil, err
-		}
-	}
-	if err := enc.EndContainer(); err != nil { // attribute-reports
-		return nil, err
-	}
-	if suppressResponse {
-		enc.PutBool(tlv.NewContextTag(4), true) // suppress-response
-	}
-	enc.PutUnsigned1(tlv.NewContextTag(interactionModelRevisionTag), interactionModelRevision)
-	if err := enc.EndContainer(); err != nil {
-		return nil, fmt.Errorf("im: encode ReportData: %w", err)
-	}
-	return enc.Bytes(), nil
 }

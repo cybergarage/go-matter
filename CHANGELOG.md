@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **Device: reports in chunks.** A device built with `matter/device` sends a report which does not fit one message in chunks (MoreChunkedMessages, acknowledged one by one with a StatusResponse), and a list too large for a chunk emptied and then item by item: a Read, the priming report of a subscription and its later reports. Before, such a report went in one message larger than the IPv6 minimum MTU, which the peer could not decrypt, so a subscription to every attribute of the node, as a hub makes, failed.
+
 ### Changed
 
 - [doc/device.md](doc/device.md) tells what the device role does now: CASE, attestation and joining a fabric, commissioning windows, access control, the Interaction Model server and the clusters it serves, and what it does not do yet.

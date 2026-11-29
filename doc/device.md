@@ -20,14 +20,12 @@ work with Google Home and Amazon Alexa and to fix its API.
 | Operational mDNS service (`_matter._tcp`) and CASE responder | Implemented, with CASE session resumption |
 | Commissioning windows (multi-admin) | Implemented (Administrator Commissioning: enhanced and basic windows, RevokeCommissioning) |
 | Access control | Implemented: the ACL is checked on every request (Access Control) |
-| Interaction Model server | Read, Write (with list appends), Invoke, timed interactions, Subscribe, group messages |
+| Interaction Model server | Read, Write (with list appends), Invoke, timed interactions, Subscribe, group messages; reports in chunks when they do not fit one message |
 | Root node clusters | Basic Information, Descriptor, General Commissioning, General Diagnostics (with test event triggers), Operational Credentials, Access Control, Administrator Commissioning, Group Key Management |
 | Application clusters | On/Off, Identify, Groups, Scenes Management (`matter/device/cluster`) |
 
 Not implemented yet:
 
-- Chunked reports: a report goes in one message, so a wildcard read or
-  subscription of a large node does not fit
 - Chunked write requests
 - Events (reads and subscriptions serve attributes only)
 - Data version filters
@@ -168,6 +166,17 @@ adv = device.NewMDNSAdvertiserWithServer(server)
 
 A test finds a device with go-matter's own discovery by its long
 discriminator over mDNS, and establishes PASE at the discovered address.
+
+## Reports in chunks
+
+A report which does not fit one message, such as the priming report of a
+subscription to every attribute of a node, is sent in chunks (Matter Core
+8.4.3.4): each ReportDataMessage but the last sets MoreChunkedMessages,
+and the next is sent once the peer acknowledges it with a StatusResponse.
+A chunk holds at most what fits the IPv6 minimum MTU of 1280 bytes. An
+attribute goes whole into a chunk when it fits one; a list which does not,
+such as a long ACL, is reported emptied and then item by item, appended
+(10.5.4.3, List Chunking). The last chunk of a Read sets SuppressResponse.
 
 ## Message reliability
 
