@@ -99,21 +99,24 @@ func (s *Server) serveGroupInvoke(sess SecureSession, body []byte, endpoints []E
 // written in chunks keeps the access its first chunk was granted, as a
 // unicast write does; a write which fails is not reported to anyone.
 func (s *Server) serveGroupWrite(sess SecureSession, body []byte, endpoints []EndpointID) error {
-	writes, _, err := decodeWriteRequest(body)
+	req, err := decodeWriteRequest(body)
 	if err != nil {
 		return fmt.Errorf("im: group WriteRequest: %w", err)
 	}
 	checked := map[AttributePath]bool{}
-	for _, w := range writes {
+	for _, w := range req.writes {
 		if w.path.cluster == nil || w.path.attribute == nil {
 			continue
 		}
 		for _, ep := range groupTargets(w.path.endpoint, endpoints) {
 			concrete := w
 			concrete.path.endpoint = &ep
-			if status := s.write(sess, concrete, false, checked); status != StatusSuccess {
+			status := s.write(sess, concrete, false, checked)
+			if status != StatusSuccess {
 				log.Debugf("im: group write of %d/0x%04X/0x%04X: status 0x%02X", ep, *w.path.cluster, *w.path.attribute, uint8(status))
+				continue
 			}
+			s.NotifyAttributeChanged(concrete.path.concretePath())
 		}
 	}
 	return nil

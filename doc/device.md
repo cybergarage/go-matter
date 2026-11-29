@@ -20,13 +20,12 @@ work with Google Home and Amazon Alexa and to fix its API.
 | Operational mDNS service (`_matter._tcp`) and CASE responder | Implemented, with CASE session resumption |
 | Commissioning windows (multi-admin) | Implemented (Administrator Commissioning: enhanced and basic windows, RevokeCommissioning) |
 | Access control | Implemented: the ACL is checked on every request (Access Control) |
-| Interaction Model server | Read, Write (with list appends), Invoke, timed interactions, Subscribe, group messages; reports in chunks when they do not fit one message |
+| Interaction Model server | Read, Write (with list appends), Invoke, timed interactions, Subscribe, group messages; reports and writes in chunks when they do not fit one message |
 | Root node clusters | Basic Information, Descriptor, General Commissioning, General Diagnostics (with test event triggers), Operational Credentials, Access Control, Administrator Commissioning, Group Key Management |
 | Application clusters | On/Off, Identify, Groups, Scenes Management (`matter/device/cluster`) |
 
 Not implemented yet:
 
-- Chunked write requests
 - Events (reads and subscriptions serve attributes only)
 - Data version filters
 - The Network Commissioning cluster, and clusters other than those above
@@ -177,6 +176,16 @@ A chunk holds at most what fits the IPv6 minimum MTU of 1280 bytes. An
 attribute goes whole into a chunk when it fits one; a list which does not,
 such as a long ACL, is reported emptied and then item by item, appended
 (10.5.4.3, List Chunking). The last chunk of a Read sets SuppressResponse.
+
+A write comes in chunks the same way (8.7.2.3): WriteRequestMessages on
+one exchange, each but the last with MoreChunkedMessages, each answered
+with the status of its own writes. The chunks are one write: the access
+to an attribute is checked at the first chunk which writes it, so an ACL
+replaced by an empty list and then appended to is written with the access
+the write started with; a chunk whose TimedRequest flag differs from the
+first's is answered with TimedRequestMismatch and ends the write; and the
+written attributes are reported to the subscriptions after the last
+chunk, not with a list half written.
 
 ## Message reliability
 

@@ -134,6 +134,8 @@ type subscriptions struct {
 	// reads holds the chunks of the reports of Reads not sent yet, each
 	// sent when the peer acknowledges the one before (8.4.3.4).
 	reads map[pendingKey][][]byte
+	// writes holds the writes whose chunks are still to come (8.7.2.3).
+	writes map[pendingKey]*chunkedWrite
 }
 
 func newSubscriptions() *subscriptions {
@@ -142,6 +144,7 @@ func newSubscriptions() *subscriptions {
 		active:  map[uint32]*subscription{},
 		pending: map[pendingKey]*subscription{},
 		reads:   map[pendingKey][][]byte{},
+		writes:  map[pendingKey]*chunkedWrite{},
 	}
 }
 
@@ -324,6 +327,11 @@ func (s *Server) EndSession(sess SecureSession) {
 	for key := range s.subs.reads {
 		if key.sess == sess {
 			delete(s.subs.reads, key)
+		}
+	}
+	for key := range s.subs.writes {
+		if key.sess == sess {
+			delete(s.subs.writes, key)
 		}
 	}
 }

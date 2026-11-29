@@ -110,6 +110,30 @@ func TestChipToolOperatesOnOffLight(t *testing.T) {
 	}
 }
 
+// TestChipToolReadsEveryAttribute has chip-tool read every attribute of
+// an On/Off Light with one wildcard Read, whose report does not fit one
+// message: the device sends it in chunks, which chip-tool acknowledges
+// one by one and joins.
+func TestChipToolReadsEveryAttribute(t *testing.T) {
+	chipTool := lookupChipTool(t)
+	d := startChipToolDevice(t)
+	d.addOnOffLight(t)
+	chipTool.pair(t, d.nodeID, chipToolPasscode, d.discriminator)
+	out, err := chipTool.run(t, "any", "read-by-id", "0xFFFFFFFF", "0xFFFFFFFF", nodeArg(d.nodeID), "0xFFFF")
+	if err != nil {
+		t.Fatalf("chip-tool any read-by-id of every attribute: %v", err)
+	}
+	for _, want := range []string{
+		"Endpoint: 0 Cluster: 0x0000_0028", // Basic Information
+		"Endpoint: 0 Cluster: 0x0000_001F", // Access Control
+		"Endpoint: 1 Cluster: 0x0000_0006", // On/Off
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("chip-tool did not read %q", want)
+		}
+	}
+}
+
 // TestChipToolRecallsScene has chip-tool store the light's state as a
 // scene, and recall it after the light changed.
 func TestChipToolRecallsScene(t *testing.T) {

@@ -83,14 +83,22 @@ type writeRequest struct {
 	data   []byte
 }
 
+// writeRequestMessage is a WriteRequestMessage (10.7.6).
+type writeRequestMessage struct {
+	writes []writeRequest
+	timed  bool
+	// moreChunks reports whether more WriteRequestMessages of the same
+	// write follow on the exchange (8.7.2.3).
+	moreChunks bool
+}
+
 // decodeWriteRequest decodes a WriteRequestMessage (10.7.6).
-func decodeWriteRequest(body []byte) ([]writeRequest, bool, error) {
+func decodeWriteRequest(body []byte) (writeRequestMessage, error) {
+	req := writeRequestMessage{writes: nil, timed: false, moreChunks: false}
 	dec, err := openTopLevel(body)
 	if err != nil {
-		return nil, false, err
+		return req, err
 	}
-	var writes []writeRequest
-	timed := false
 	for dec.Next() {
 		elem := dec.Element()
 		if elem.Type().IsEndOfContainer() {
@@ -99,7 +107,9 @@ func decodeWriteRequest(body []byte) ([]writeRequest, bool, error) {
 		tag, _ := contextNumber(elem)
 		switch {
 		case tag == 1 && !elem.Type().IsContainer():
-			timed, _ = elem.Bool()
+			req.timed, _ = elem.Bool()
+		case tag == 3 && !elem.Type().IsContainer():
+			req.moreChunks, _ = elem.Bool()
 		case tag == 2 && elem.Type().IsArray():
 			for dec.Next() {
 				ib := dec.Element()
@@ -107,21 +117,21 @@ func decodeWriteRequest(body []byte) ([]writeRequest, bool, error) {
 					break
 				}
 				if !ib.Type().IsStructure() {
-					return nil, false, errors.New("attribute-data-IB is not a structure")
+					return req, errors.New("attribute-data-IB is not a structure")
 				}
 				w, err := decodeAttributeDataIB(dec)
 				if err != nil {
-					return nil, false, err
+					return req, err
 				}
-				writes = append(writes, w)
+				req.writes = append(req.writes, w)
 			}
 		case elem.Type().IsContainer():
 			if err := skipContainer(dec); err != nil {
-				return nil, false, err
+				return req, err
 			}
 		}
 	}
-	return writes, timed, dec.Error()
+	return req, dec.Error()
 }
 
 func decodeAttributeDataIB(dec tlv.Decoder) (writeRequest, error) {
@@ -261,34 +271,90 @@ func (s *Server) writeHandler(p AttributePath) (writeEntry, bool) {
 	return e, ok
 }
 
+// chunkedWrite is a write in progress whose WriteRequestMessages come in
+// chunks on one exchange (8.7.2.3).
+type chunkedWrite struct {
+	timed bool
+	// checked holds the access to each path written, checked at the first
+	// chunk which writes it.
+	checked map[AttributePath]bool
+	// changed holds the attributes written, reported to the subscriptions
+	// when the last chunk is written.
+	changed map[AttributePath]bool
+}
+
 // serveWrite answers a WriteRequestMessage with a WriteResponseMessage
 // (10.7.7). Only concrete paths are written; a wildcard path is answered
 // with StatusInvalidAction.
+//
+// A write in chunks (8.7.2.3) sends its WriteRequestMessages on one
+// exchange, each but the last with MoreChunkedMessages, and each is
+// answered with the status of its own writes. The chunks of a write are
+// one interaction: the access to a path is checked once, so a list
+// written in chunks, such as the ACL replaced by an empty list and then
+// appended to, is written with the access the write started with, as the
+// SDK's WriteHandler does, not with the access its first chunk leaves;
+// every chunk carries the TimedRequest flag of the first; and the written
+// attributes are reported to the subscriptions after the last chunk, not
+// in the middle of a list.
 func (s *Server) serveWrite(sess SecureSession, exchange message.ExchangeID, body []byte) error {
-	writes, timed, err := decodeWriteRequest(body)
+	key := pendingKey{sess: sess, exchange: exchange}
+	req, err := decodeWriteRequest(body)
 	if err != nil {
+		s.endChunkedWrite(key)
 		if sendErr := sendStatusResponse(sess, exchange, StatusInvalidAction); sendErr != nil {
 			return sendErr
 		}
 		return &decodeError{fmt.Errorf("im: decode WriteRequest: %w", err)}
 	}
-	reports := make([]attributeReport, 0, len(writes))
-	// The access to a path is checked once per request, so a list written
-	// in chunks, such as the ACL replaced by an empty list and then
-	// appended to, is written with the access the request started with,
-	// as the SDK's WriteHandler does, not with the access its own first
-	// chunk leaves.
-	checked := map[AttributePath]bool{}
-	for _, w := range writes {
+	s.subs.mutex.Lock()
+	cw, continued := s.subs.writes[key]
+	if !continued {
+		cw = &chunkedWrite{timed: req.timed, checked: map[AttributePath]bool{}, changed: map[AttributePath]bool{}}
+	}
+	if req.moreChunks {
+		s.subs.writes[key] = cw
+	} else {
+		delete(s.subs.writes, key)
+	}
+	s.subs.mutex.Unlock()
+	if continued && req.timed != cw.timed {
+		s.endChunkedWrite(key)
+		s.notifyWritten(cw)
+		return sendStatusResponse(sess, exchange, StatusTimedRequestMismatch)
+	}
+	reports := make([]attributeReport, 0, len(req.writes))
+	for _, w := range req.writes {
 		path := w.path.concretePath()
-		status := s.write(sess, w, timed, checked)
+		status := s.write(sess, w, cw.timed, cw.checked)
+		if status == StatusSuccess {
+			cw.changed[path] = true
+		}
 		reports = append(reports, attributeReport{path: path, status: status, read: nil})
+	}
+	if !req.moreChunks {
+		s.notifyWritten(cw)
 	}
 	payload, err := encodeWriteResponse(reports)
 	if err != nil {
 		return err
 	}
 	return sendIMResponse(sess, exchange, message.WriteResponseMessage, payload)
+}
+
+// endChunkedWrite drops the write in chunks on key, if any.
+func (s *Server) endChunkedWrite(key pendingKey) {
+	s.subs.mutex.Lock()
+	delete(s.subs.writes, key)
+	s.subs.mutex.Unlock()
+}
+
+// notifyWritten reports the attributes a write changed to the
+// subscriptions covering them.
+func (s *Server) notifyWritten(cw *chunkedWrite) {
+	for path := range cw.changed {
+		s.NotifyAttributeChanged(path)
+	}
 }
 
 func (s *Server) write(sess SecureSession, w writeRequest, timed bool, checked map[AttributePath]bool) Status {
@@ -315,12 +381,7 @@ func (s *Server) write(sess SecureSession, w writeRequest, timed bool, checked m
 	if !allowed {
 		return StatusUnsupportedAccess
 	}
-	status := entry.handler(&AttributeWriteRequest{Session: sess, Path: path, Data: w.data, Append: w.append, Timed: timed})
-	if status == StatusSuccess {
-		// A written attribute is reported to the subscriptions covering it.
-		s.NotifyAttributeChanged(path)
-	}
-	return status
+	return entry.handler(&AttributeWriteRequest{Session: sess, Path: path, Data: w.data, Append: w.append, Timed: timed})
 }
 
 // encodeWriteResponse encodes a WriteResponseMessage: the status of each

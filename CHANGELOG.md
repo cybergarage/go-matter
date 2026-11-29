@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - **Device: reports in chunks.** A device built with `matter/device` sends a report which does not fit one message in chunks (MoreChunkedMessages, acknowledged one by one with a StatusResponse), and a list too large for a chunk emptied and then item by item: a Read, the priming report of a subscription and its later reports. Before, such a report went in one message larger than the IPv6 minimum MTU, which the peer could not decrypt, so a subscription to every attribute of the node, as a hub makes, failed.
+- **Device: writes in chunks.** A device accepts a write in several WriteRequestMessages (MoreChunkedMessages), as a commissioner sends a list too large for one message, such as an ACL: each chunk is answered with its own statuses, the access to an attribute is checked once for the whole write, a chunk with another TimedRequest flag is refused with TimedRequestMismatch, and the subscriptions are reported the written attributes after the last chunk. Before, each chunk was a write of its own.
 
 ### Changed
 

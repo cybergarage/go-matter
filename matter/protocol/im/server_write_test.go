@@ -130,36 +130,7 @@ func TestServerWrite(t *testing.T) {
 // attribute by an empty list and appends items to it, as the SDK writes
 // lists, followed by a write of other.
 func buildChunkedListWrite(list AttributePath, items []uint8, other AttributePath) []byte {
-	enc := tlv.NewEncoder()
-	enc.BeginStructure(tlv.NewAnonymousTag())
-	enc.PutBool(tlv.NewContextTag(0), false)
-	enc.PutBool(tlv.NewContextTag(1), false)
-	enc.BeginArray(tlv.NewContextTag(2))
-	ib := func(p AttributePath, appendItem bool, data func()) {
-		enc.BeginStructure(tlv.NewAnonymousTag())
-		enc.BeginList(tlv.NewContextTag(1))
-		enc.PutUnsigned2(tlv.NewContextTag(2), uint16(p.Endpoint))
-		_ = enc.PutUnsigned(tlv.NewContextTag(3), uint64(p.Cluster))
-		_ = enc.PutUnsigned(tlv.NewContextTag(4), uint64(p.Attribute))
-		if appendItem {
-			enc.PutNull(tlv.NewContextTag(5))
-		}
-		_ = enc.EndContainer()
-		data()
-		_ = enc.EndContainer()
-	}
-	ib(list, false, func() {
-		enc.BeginArray(tlv.NewContextTag(2))
-		_ = enc.EndContainer()
-	})
-	for _, v := range items {
-		ib(list, true, func() { enc.PutUnsigned1(tlv.NewContextTag(2), v) })
-	}
-	ib(other, false, func() { enc.PutUnsigned1(tlv.NewContextTag(2), 1) })
-	_ = enc.EndContainer()
-	enc.PutUnsigned1(tlv.NewContextTag(interactionModelRevisionTag), interactionModelRevision)
-	_ = enc.EndContainer()
-	return enc.Bytes()
+	return writeChunk{replace: true, items: items, other: &other, timed: false, moreChunks: false}.encode(list)
 }
 
 // TestServerWriteChunkedListKeepsAccess writes a list in chunks whose
@@ -198,17 +169,7 @@ func TestServerWriteChunkedListKeepsAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, body := receiveIM(t, client, message.WriteResponseMessage)
-	var statuses []uint64
-	dec := tlv.NewDecoderWithBytes(body)
-	for dec.Next() {
-		elem := dec.Element()
-		// The Status of each StatusIB is its context tag 0 inside tag 1.
-		if ct, ok := elem.Tag().(tlv.ContextTag); ok && ct.ContextNumber() == 1 && elem.Type().IsStructure() {
-			dec.Next()
-			v, _ := dec.Element().Unsigned()
-			statuses = append(statuses, v)
-		}
-	}
+	statuses := writeStatuses(body)
 	want := []uint64{uint64(StatusSuccess), uint64(StatusSuccess), uint64(StatusSuccess), uint64(StatusUnsupportedAccess)}
 	if !slices.Equal(statuses, want) {
 		t.Fatalf("write statuses = %#x, want %#x", statuses, want)
