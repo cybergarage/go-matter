@@ -46,18 +46,36 @@ func (r *CommandRequest) Field(name string) (any, bool) {
 // ClusterCommandHandler handles a command of a dynamic cluster.
 type ClusterCommandHandler func(req *CommandRequest) im.CommandResult
 
+// CommandOption configures how HandleCommand checks a command.
+type CommandOption func(*commandOptions)
+
+type commandOptions struct {
+	constraints bool
+}
+
+// WithoutConstraintCheck leaves the constraints of a command's fields to
+// its handler, for the commands whose cluster answers a field out of its
+// constraints with a status in its response, such as Groups' AddGroup
+// with GroupID 0. The fields are still decoded, and the mandatory ones
+// required.
+func WithoutConstraintCheck() CommandOption {
+	return func(o *commandOptions) {
+		o.constraints = false
+	}
+}
+
 // HandleCommand registers h for a command the cluster accepts, by name,
 // such as "MoveToLevel". The request is checked before h is called: a
 // command needing a timed invoke without one is answered with
 // NEEDS_TIMED_INTERACTION, fields which do not decode or lack a mandatory
 // one with INVALID_COMMAND, and a value out of its constraints with
 // CONSTRAINT_ERROR.
-func (c *Cluster) HandleCommand(name string, h ClusterCommandHandler) error {
+func (c *Cluster) HandleCommand(name string, h ClusterCommandHandler, opts ...CommandOption) error {
 	cmd, ok := c.command(name, requestSource)
 	if !ok {
 		return fmt.Errorf("%w: %s has no command %q", ErrUnknownName, c.def.Name, name)
 	}
-	return c.handle(cmd, h)
+	return c.handle(cmd, h, opts...)
 }
 
 // HandleAnyCommand registers h for every command the cluster's
@@ -85,7 +103,11 @@ func (c *Cluster) command(name, source string) (datamodel.Command, bool) {
 	return datamodel.Command{}, false
 }
 
-func (c *Cluster) handle(cmd datamodel.Command, h ClusterCommandHandler) error {
+func (c *Cluster) handle(cmd datamodel.Command, h ClusterCommandHandler, cmdOpts ...CommandOption) error {
+	o := commandOptions{constraints: true}
+	for _, opt := range cmdOpts {
+		opt(&o)
+	}
 	if err := c.allow("command", cmd.Name, cmd.Definition); err != nil {
 		return err
 	}
@@ -105,7 +127,7 @@ func (c *Cluster) handle(cmd datamodel.Command, h ClusterCommandHandler) error {
 		if schema.Timed && !req.Timed {
 			return im.CommandStatus(im.StatusNeedsTimedInteraction)
 		}
-		fields, status := decodeCommand(schema, req)
+		fields, status := decodeCommand(schema, req, o.constraints)
 		if status != im.StatusSuccess {
 			return im.CommandStatus(status)
 		}
@@ -115,7 +137,7 @@ func (c *Cluster) handle(cmd datamodel.Command, h ClusterCommandHandler) error {
 }
 
 // decodeCommand decodes and checks the fields of a command.
-func decodeCommand(schema *command.Schema, req *im.CommandRequest) (Fields, im.Status) {
+func decodeCommand(schema *command.Schema, req *im.CommandRequest, constraints bool) (Fields, im.Status) {
 	if len(req.Data) == 0 {
 		if len(schema.Fields) == 0 {
 			return Fields{}, im.StatusSuccess
@@ -130,8 +152,13 @@ func decodeCommand(schema *command.Schema, req *im.CommandRequest) (Fields, im.S
 	if err != nil {
 		return nil, im.StatusInvalidCommand
 	}
-	// Encoding checks what decoding does not: the mandatory fields, and
-	// the constraints.
+	if err := checkMandatory(schema, fields); err != nil {
+		return nil, im.StatusInvalidCommand
+	}
+	if !constraints {
+		return fields, im.StatusSuccess
+	}
+	// Encoding checks what decoding does not: the constraints.
 	if _, err := schema.Encode(fields); err != nil {
 		if errors.Is(err, command.ErrInvalidValue) {
 			return nil, im.StatusConstraintError
@@ -139,6 +166,17 @@ func decodeCommand(schema *command.Schema, req *im.CommandRequest) (Fields, im.S
 		return nil, im.StatusInvalidCommand
 	}
 	return fields, im.StatusSuccess
+}
+
+// checkMandatory checks that the fields of a command have its mandatory
+// fields.
+func checkMandatory(schema *command.Schema, fields Fields) error {
+	for _, f := range schema.Fields {
+		if _, ok := fields[f.Name]; !ok && !f.Optional {
+			return fmt.Errorf("%w: %s", command.ErrMissingField, f.Name)
+		}
+	}
+	return nil
 }
 
 // Response returns the result which answers a command with the response
@@ -171,7 +209,7 @@ func (c *Cluster) declareEvents() error {
 			continue
 		}
 		read := privilegeOf(ev, "read", im.DefaultReadPrivilege)
-		c.ep.server.HandleEvent(c.ep.id, c.def.ID, id, im.WithPrivilege(read))
+		c.ep.HandleEvent(c.def.ID, id, im.WithPrivilege(read))
 	}
 	return nil
 }
@@ -222,8 +260,7 @@ func (c *Cluster) emit(ev datamodel.Element, fields Fields) (uint64, error) {
 		}
 		opts = append(opts, im.WithEventFabricIndex(fabric))
 	}
-	path := im.EventPath{Endpoint: c.ep.id, Cluster: c.def.ID, Event: id}
-	return c.ep.server.EmitEvent(path, eventPriority(ev.Property("priority")), func(enc tlv.Encoder, tag tlv.Tag) error {
+	return c.ep.EmitEvent(c.def.ID, id, eventPriority(ev.Property("priority")), func(enc tlv.Encoder, tag tlv.Tag) error {
 		return f.EncodeValue(enc, tag, fields)
 	}, opts...)
 }

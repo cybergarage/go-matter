@@ -20,9 +20,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cybergarage/go-matter/matter/datamodel"
 	"github.com/cybergarage/go-matter/matter/device"
 	"github.com/cybergarage/go-matter/matter/encoding/tlv"
 	"github.com/cybergarage/go-matter/matter/protocol/im"
+	"github.com/cybergarage/go-matter/matter/store"
 )
 
 type attrKey struct {
@@ -50,6 +52,49 @@ type fakeEndpoint struct {
 	writers  map[attrKey]im.AttributeWriteHandler
 	commands map[cmdKey]im.CommandHandler
 	changed  []attrKey
+	// attributes keeps the nonvolatile attributes, as a device's store.
+	attributes store.AttributeStore
+}
+
+var (
+	catalogOnce sync.Once
+	catalog     *datamodel.Catalog
+	errCatalog  error
+)
+
+func (ep *fakeEndpoint) ID() im.EndpointID {
+	return 1
+}
+
+func (ep *fakeEndpoint) HandleEvent(im.ClusterID, im.EventID, ...im.HandlerOption) {}
+
+func (ep *fakeEndpoint) EmitEvent(im.ClusterID, im.EventID, im.EventPriority, im.EventWriter, ...im.EventOption) (uint64, error) {
+	return 0, nil
+}
+
+func (ep *fakeEndpoint) AcceptedCommands(c im.ClusterID) []im.CommandID {
+	ep.mutex.Lock()
+	defer ep.mutex.Unlock()
+	var ids []im.CommandID
+	for k := range ep.commands {
+		if k.cluster == c {
+			ids = append(ids, k.command)
+		}
+	}
+	return ids
+}
+
+func (ep *fakeEndpoint) Catalog() (*datamodel.Catalog, error) {
+	catalogOnce.Do(func() { catalog, errCatalog = datamodel.Load() })
+	return catalog, errCatalog
+}
+
+func (ep *fakeEndpoint) AttributeStore() (store.AttributeStore, bool) {
+	return ep.attributes, ep.attributes != nil
+}
+
+func (ep *fakeEndpoint) AddCluster(name string, opts ...device.ClusterOption) (*device.Cluster, error) {
+	return device.NewCluster(ep, name, opts...)
 }
 
 func newFakeEndpoint() *fakeEndpoint {
@@ -64,6 +109,8 @@ func newFakeEndpoint() *fakeEndpoint {
 		writers:  map[attrKey]im.AttributeWriteHandler{},
 		commands: map[cmdKey]im.CommandHandler{},
 		changed:  nil,
+
+		attributes: store.NewMemDeviceStore().(store.AttributeStore),
 	}
 }
 
@@ -239,7 +286,10 @@ func TestOnOff(t *testing.T) {
 		calls = append(calls, on)
 	}))
 	ep := newFakeEndpoint()
-	c.Register(ep)
+	if err := c.Register(ep); err != nil {
+		t.Fatal(err)
+	}
+	ep.takeChanged() // the values Register sets
 
 	if boolOf(t, ep.read(t, OnOffClusterID, OnOffAttributeID)) {
 		t.Fatal("OnOff starts on")
@@ -311,7 +361,9 @@ func TestIdentify(t *testing.T) {
 	events := make(chan bool, 4)
 	c := NewIdentify(IdentifyTypeLightOutput, WithIdentifyHandler(func(identifying bool) { events <- identifying }))
 	ep := newFakeEndpoint()
-	c.Register(ep)
+	if err := c.Register(ep); err != nil {
+		t.Fatal(err)
+	}
 
 	if v, _ := ep.read(t, IdentifyClusterID, IdentifyTypeAttributeID).Unsigned(); v != uint64(IdentifyTypeLightOutput) {
 		t.Fatalf("IdentifyType = %d", v)
@@ -350,7 +402,9 @@ func TestIdentify(t *testing.T) {
 func TestGroups(t *testing.T) {
 	ep := newFakeEndpoint()
 	var removed []uint16
-	NewGroups(WithGroupsRemovedHandler(func(_ uint8, groups []uint16) { removed = append(removed, groups...) })).Register(ep)
+	if err := NewGroups(WithGroupsRemovedHandler(func(_ uint8, groups []uint16) { removed = append(removed, groups...) })).Register(ep); err != nil {
+		t.Fatal(err)
+	}
 	ep.mapped[1] = true
 	ep.mapped[2] = true
 
@@ -428,10 +482,14 @@ func TestGroups(t *testing.T) {
 
 	// AddGroupIfIdentifying adds only while identifying.
 	identify := NewIdentify(IdentifyTypeLightOutput)
-	identify.Register(ep)
+	if err := identify.Register(ep); err != nil {
+		t.Fatal(err)
+	}
 	ep2 := newFakeEndpoint()
 	ep2.mapped[1] = true
-	NewGroups(WithGroupsIdentify(identify)).Register(ep2)
+	if err := NewGroups(WithGroupsIdentify(identify)).Register(ep2); err != nil {
+		t.Fatal(err)
+	}
 	addIfIdentifying := func() im.CommandResult {
 		return ep2.invokeWith(t, GroupsClusterID, AddGroupIfIdentifyingCommandID, func(enc tlv.Encoder) {
 			enc.PutUnsigned2(tlv.NewContextTag(0), 1)
@@ -444,5 +502,48 @@ func TestGroups(t *testing.T) {
 	ep.invoke(t, IdentifyClusterID, IdentifyCommandID, map[uint8]uint64{0: 10})
 	if r := addIfIdentifying(); r.Status != im.StatusSuccess || len(ep2.groups) != 1 {
 		t.Fatalf("AddGroupIfIdentifying while identifying: (%#x, %v)", uint8(r.Status), ep2.groups)
+	}
+}
+
+// TestOnOffStartUp checks that OnOff starts as StartUpOnOff says, from
+// the value it had before a restart (1.5.6.6).
+func TestOnOffStartUp(t *testing.T) {
+	attributes := store.NewMemDeviceStore().(store.AttributeStore)
+	start := func(opts ...OnOffOption) (*OnOff, *fakeEndpoint) {
+		t.Helper()
+		ep := newFakeEndpoint()
+		ep.attributes = attributes
+		c := NewOnOff(opts...)
+		if err := c.Register(ep); err != nil {
+			t.Fatal(err)
+		}
+		return c, ep
+	}
+	c, _ := start(WithInitialOnOff(true))
+	if !c.On() {
+		t.Fatal("WithInitialOnOff(true) starts off the first time")
+	}
+	c.Set(false)
+	if c, _ = start(WithInitialOnOff(true)); c.On() {
+		t.Fatal("a light turned off before the restart, with StartUpOnOff null, starts on")
+	}
+	for _, tc := range []struct {
+		startUp uint8
+		before  bool
+		want    bool
+	}{
+		{0, true, false}, // Off
+		{1, false, true}, // On
+		{2, true, false}, // Toggle
+		{2, false, true},
+	} {
+		c, ep := start()
+		if s := ep.write(t, OnOffClusterID, StartUpOnOffAttributeID, func(enc tlv.Encoder, tag tlv.Tag) { enc.PutUnsigned1(tag, tc.startUp) }); s != im.StatusSuccess {
+			t.Fatalf("write StartUpOnOff %d: status %#x", tc.startUp, uint8(s))
+		}
+		c.Set(tc.before)
+		if c, _ = start(); c.On() != tc.want {
+			t.Fatalf("StartUpOnOff %d, on %v before: starts %v", tc.startUp, tc.before, c.On())
+		}
 	}
 }

@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Device: the clusters of `matter/device/cluster` are built on dynamic clusters.** On/Off, Identify, Groups and Scenes Management take their attributes, FeatureMap, ClusterRevision, privileges and the decoding of their commands from the catalog; `Register` now returns an error. On/Off keeps StartUpOnOff and OnOff across restarts and starts as StartUpOnOff says (1.5.6.6); before, it started off. Identify reports ClusterRevision 6, the SDK 1.6.1's (5 before). `device.NewCluster` builds a dynamic cluster on any `device.ClusterHost` (`*Endpoint` is one), `Cluster.Compute` serves an attribute computed when read (IdentifyTime), and `WithoutConstraintCheck` leaves a command's constraints to its handler, for the clusters which answer them in their response (Groups, Scenes Management).
 - **Device: the data model of the SDK 1.6.1.** Basic Information reports DataModelRevision 21, SpecificationVersion 0x01060100 and its ClusterRevision 6, those of the Matter SDK 1.6.1 whose definitions go-matter's catalog holds; it reported DataModelRevision 25 and ClusterRevision 3 before.
 
 - [doc/device.md](doc/device.md) tells what the device role does now: CASE, attestation and joining a fabric, commissioning windows, access control, the Interaction Model server and the clusters it serves, and what it does not do yet.

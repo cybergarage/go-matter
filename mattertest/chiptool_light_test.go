@@ -44,13 +44,21 @@ func (d *chipToolDevice) addOnOffLight(t *testing.T) *cluster.OnOff {
 		t.Fatal(err)
 	}
 	identify := cluster.NewIdentify(cluster.IdentifyTypeLightOutput)
-	identify.Register(ep)
+	if err := identify.Register(ep); err != nil {
+		t.Fatal(err)
+	}
 	light := cluster.NewOnOff()
-	light.Register(ep)
+	if err := light.Register(ep); err != nil {
+		t.Fatal(err)
+	}
 	scenes := cluster.NewScenes()
 	scenes.AddSceneHandler(cluster.OnOffClusterID, light)
-	scenes.Register(ep)
-	cluster.NewGroups(cluster.WithGroupsIdentify(identify), cluster.WithGroupsRemovedHandler(scenes.RemoveGroups)).Register(ep)
+	if err := scenes.Register(ep); err != nil {
+		t.Fatal(err)
+	}
+	if err := cluster.NewGroups(cluster.WithGroupsIdentify(identify), cluster.WithGroupsRemovedHandler(scenes.RemoveGroups)).Register(ep); err != nil {
+		t.Fatal(err)
+	}
 	return light
 }
 

@@ -73,10 +73,16 @@ func TestGroupSenderSwitchesDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	identify := cluster.NewIdentify(cluster.IdentifyTypeLightOutput)
-	identify.Register(ep)
+	if err := identify.Register(ep); err != nil {
+		t.Fatal(err)
+	}
 	light := cluster.NewOnOff()
-	light.Register(ep)
-	cluster.NewGroups(cluster.WithGroupsIdentify(identify)).Register(ep)
+	if err := light.Register(ep); err != nil {
+		t.Fatal(err)
+	}
+	if err := cluster.NewGroups(cluster.WithGroupsIdentify(identify)).Register(ep); err != nil {
+		t.Fatal(err)
+	}
 
 	mpc := buildManualPairingCodeForTest(t, groupSenderDiscriminator, deviceCommissioningPasscode, testcreds.VendorID, testcreds.ProductID)
 	pairingCode, err := encoding.NewPairingCodeFromString(mpc)

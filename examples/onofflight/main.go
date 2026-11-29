@@ -103,7 +103,9 @@ func run(passcode, discriminator uint, address, storeDir, name string) error {
 	identify := cluster.NewIdentify(cluster.IdentifyTypeLightOutput, cluster.WithIdentifyHandler(func(identifying bool) {
 		fmt.Printf("identify: %v\n", identifying)
 	}))
-	identify.Register(ep)
+	if err := identify.Register(ep); err != nil {
+		return err
+	}
 	light := cluster.NewOnOff(cluster.WithOnOffHandler(func(on bool) {
 		if on {
 			fmt.Println("light: ON")
@@ -111,12 +113,18 @@ func run(passcode, discriminator uint, address, storeDir, name string) error {
 			fmt.Println("light: OFF")
 		}
 	}))
-	light.Register(ep)
+	if err := light.Register(ep); err != nil {
+		return err
+	}
 	scenes := cluster.NewScenes()
 	scenes.AddSceneHandler(cluster.OnOffClusterID, light)
-	scenes.Register(ep)
+	if err := scenes.Register(ep); err != nil {
+		return err
+	}
 	// A group's scenes go when the light leaves the group.
-	cluster.NewGroups(cluster.WithGroupsIdentify(identify), cluster.WithGroupsRemovedHandler(scenes.RemoveGroups)).Register(ep)
+	if err := cluster.NewGroups(cluster.WithGroupsIdentify(identify), cluster.WithGroupsRemovedHandler(scenes.RemoveGroups)).Register(ep); err != nil {
+		return err
+	}
 
 	if err := dev.Start(); err != nil {
 		return err

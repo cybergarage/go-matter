@@ -23,7 +23,7 @@ work with Google Home and Amazon Alexa and to fix its API.
 | Interaction Model server | Read, Write (with list appends), Invoke, timed interactions, Subscribe, group messages, events; reports and writes in chunks when they do not fit one message |
 | Root node clusters | Basic Information, Descriptor, General Commissioning, Network Commissioning (Ethernet), General Diagnostics (with test event triggers), Operational Credentials, Access Control, Administrator Commissioning, Group Key Management: every cluster the Root Node device type requires |
 | Root node events | StartUp, ShutDown and Leave (Basic Information), BootReason (General Diagnostics), AccessControlEntryChanged (Access Control) |
-| Application clusters | On/Off, Identify, Groups, Scenes Management (`matter/device/cluster`); every other cluster of the catalog as a dynamic cluster (`Endpoint.AddCluster`): attributes, writes, commands and events checked against its definition |
+| Application clusters | On/Off, Identify, Groups, Scenes Management (`matter/device/cluster`, built on dynamic clusters); every other cluster of the catalog as a dynamic cluster (`Endpoint.AddCluster`): attributes, writes, commands and events checked against its definition |
 
 Not implemented yet:
 
@@ -63,8 +63,8 @@ dev, err := device.New(
 
 // The application endpoints, with the clusters their device types require.
 ep, err := dev.AddEndpoint(1, device.OnOffLightDeviceType)
-cluster.NewIdentify(cluster.IdentifyTypeLightOutput).Register(ep)
-cluster.NewOnOff(cluster.WithOnOffHandler(func(on bool) { ... })).Register(ep)
+err = cluster.NewIdentify(cluster.IdentifyTypeLightOutput).Register(ep)
+err = cluster.NewOnOff(cluster.WithOnOffHandler(func(on bool) { ... })).Register(ep)
 
 err = dev.Start()   // listens on :5540
 ...
@@ -147,6 +147,19 @@ number, err := sw.Emit("InitialPress", device.Fields{"NewPosition": 1})
 
 The catalog is decoded when the first cluster is added (a few hundred milliseconds);
 `WithCatalog` shares one already decoded.
+
+### The clusters of `matter/device/cluster`
+
+On/Off, Identify, Groups and Scenes Management are built on dynamic
+clusters, with the behaviors the catalog does not describe written by hand:
+their attributes, FeatureMap and ClusterRevision are the catalog's, and the
+commands and writes are checked against it before the cluster's own code
+runs. `Register` returns an error. A cluster server of an application's own
+can do the same: `device.NewCluster` builds a `Cluster` on any
+`device.ClusterHost`, as `*Endpoint` is. On/Off keeps StartUpOnOff and
+OnOff across restarts, and starts as StartUpOnOff says (Off, On, Toggle,
+or as it was for null). The SDK 1.6.1 marks Scenes Management provisional;
+the cluster serves it as before.
 
 ## Versions
 

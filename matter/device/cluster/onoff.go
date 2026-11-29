@@ -15,10 +15,12 @@
 package cluster
 
 import (
+	"errors"
 	"sync"
 	"time"
 
-	"github.com/cybergarage/go-matter/matter/encoding/tlv"
+	"github.com/cybergarage/go-logger/log"
+	"github.com/cybergarage/go-matter/matter/device"
 	"github.com/cybergarage/go-matter/matter/protocol/im"
 )
 
@@ -43,31 +45,28 @@ const (
 	// requires (1.5.4).
 	OnOffFeatureLighting uint32 = 0x01
 
-	onOffClusterRevision = 6
-
 	featureMapAttributeID      im.AttributeID = 0xFFFC
 	clusterRevisionAttributeID im.AttributeID = 0xFFFD
 	onWithTimedOffAcceptOnlyOn                = 0x01
 	startUpOnOffToggle                        = 0x02
-	startUpOnOffMax                           = startUpOnOffToggle
 )
 
 // OnOff is the server of the On/Off cluster with the Lighting feature: it
 // keeps the OnOff attribute, which the On, Off and Toggle commands and
 // their Lighting variants change, and calls the application's handler on
-// every change so it can drive the hardware.
+// every change so it can drive the hardware. It is built on a
+// device.Cluster, which checks the commands and writes against the
+// catalog; StartUpOnOff and OnOff are nonvolatile, and OnOff starts as
+// StartUpOnOff says (1.5.6.6).
 type OnOff struct {
-	mutex              sync.Mutex
-	endpoint           Endpoint
-	on                 bool
-	globalSceneControl bool
-	onTime             uint16
-	offWaitTime        uint16
-	startUpOnOff       *uint8
-	delayedOff         *time.Timer
-	offGeneration      uint64
-	invalidateScene    func()
-	onChange           func(on bool)
+	mutex           sync.Mutex
+	cluster         *device.Cluster
+	on              bool
+	onTime          uint16
+	delayedOff      *time.Timer
+	offGeneration   uint64
+	invalidateScene func()
+	onChange        func(on bool)
 }
 
 // OnOffOption configures an OnOff.
@@ -81,7 +80,8 @@ func WithOnOffHandler(h func(on bool)) OnOffOption {
 	}
 }
 
-// WithInitialOnOff sets the value OnOff starts with.
+// WithInitialOnOff sets the value OnOff starts with the first time, when
+// the device's store holds none yet.
 func WithInitialOnOff(on bool) OnOffOption {
 	return func(c *OnOff) {
 		c.on = on
@@ -92,17 +92,14 @@ func WithInitialOnOff(on bool) OnOffOption {
 // otherwise.
 func NewOnOff(opts ...OnOffOption) *OnOff {
 	c := &OnOff{
-		mutex:              sync.Mutex{},
-		endpoint:           nil,
-		on:                 false,
-		globalSceneControl: true,
-		onTime:             0,
-		offWaitTime:        0,
-		startUpOnOff:       nil,
-		delayedOff:         nil,
-		offGeneration:      0,
-		invalidateScene:    nil,
-		onChange:           nil,
+		mutex:           sync.Mutex{},
+		cluster:         nil,
+		on:              false,
+		onTime:          0,
+		delayedOff:      nil,
+		offGeneration:   0,
+		invalidateScene: nil,
+		onChange:        nil,
 	}
 	for _, opt := range opts {
 		opt(c)
@@ -110,143 +107,116 @@ func NewOnOff(opts ...OnOffOption) *OnOff {
 	return c
 }
 
-// Register serves the cluster on ep.
-func (c *OnOff) Register(ep Endpoint) {
+// Register serves the cluster on ep. OnOff then has the value it starts
+// with, which On tells; the handler is not called for it.
+func (c *OnOff) Register(ep Endpoint) error {
+	dc, err := ep.AddCluster("On/Off", device.WithFeatures("Lighting"))
+	if err != nil {
+		return err
+	}
 	c.mutex.Lock()
-	c.endpoint = ep
+	c.cluster = dc
+	initial := c.on
 	c.mutex.Unlock()
-
-	ep.HandleAttribute(OnOffClusterID, OnOffAttributeID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
-		enc.PutBool(tag, c.On())
-		return im.StatusSuccess
-	})
-	ep.HandleAttribute(OnOffClusterID, GlobalSceneControlAttributeID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
+	if err := dc.SetPersistent("StartUpOnOff", nil); err != nil {
+		return err
+	}
+	if err := dc.SetPersistent("OnOff", initial); err != nil {
+		return err
+	}
+	on := startUpOnOff(dc)
+	c.mutex.Lock()
+	c.on = on
+	c.mutex.Unlock()
+	for name, v := range map[string]any{"OnOff": on, "GlobalSceneControl": true, "OnTime": 0, "OffWaitTime": 0} {
+		if err := dc.Set(name, v); err != nil {
+			return err
+		}
+	}
+	if err := dc.HandleWrite("OnTime", func(_ *im.AttributeWriteRequest, v any) im.Status {
+		n, _ := v.(uint64)
 		c.mutex.Lock()
 		defer c.mutex.Unlock()
-		enc.PutBool(tag, c.globalSceneControl)
+		c.onTime = uint16(n) //nolint:gosec // checked against int16u
 		return im.StatusSuccess
-	})
-	c.handleUint16(ep, OnTimeAttributeID, &c.onTime)
-	c.handleUint16(ep, OffWaitTimeAttributeID, &c.offWaitTime)
-	ep.HandleAttribute(OnOffClusterID, StartUpOnOffAttributeID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
-		c.mutex.Lock()
-		defer c.mutex.Unlock()
-		if c.startUpOnOff == nil {
-			enc.PutNull(tag)
-		} else {
-			enc.PutUnsigned1(tag, *c.startUpOnOff)
-		}
-		return im.StatusSuccess
-	})
-	ep.HandleAttributeWrite(OnOffClusterID, StartUpOnOffAttributeID, func(req *im.AttributeWriteRequest) im.Status {
-		_, elem, err := req.Decoder()
-		if err != nil {
-			return im.StatusInvalidDataType
-		}
-		c.mutex.Lock()
-		defer c.mutex.Unlock()
-		if elem.Type().IsNull() {
-			c.startUpOnOff = nil
-			return im.StatusSuccess
-		}
-		v, ok := elem.Unsigned()
-		if !ok {
-			return im.StatusInvalidDataType
-		}
-		if startUpOnOffMax < v {
-			return im.StatusConstraintError
-		}
-		b := uint8(v)
-		c.startUpOnOff = &b
-		return im.StatusSuccess
-	}, im.WithPrivilege(im.PrivilegeManage))
-	ep.HandleAttribute(OnOffClusterID, featureMapAttributeID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
-		enc.PutUnsigned4(tag, OnOffFeatureLighting)
-		return im.StatusSuccess
-	})
-	ep.HandleAttribute(OnOffClusterID, clusterRevisionAttributeID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
-		enc.PutUnsigned2(tag, onOffClusterRevision)
-		return im.StatusSuccess
-	})
-
-	ep.HandleCommand(OnOffClusterID, OffCommandID, func(*im.CommandRequest) im.CommandResult {
-		c.Set(false)
-		return im.CommandStatus(im.StatusSuccess)
-	})
-	ep.HandleCommand(OnOffClusterID, OnCommandID, func(*im.CommandRequest) im.CommandResult {
-		c.Set(true)
-		return im.CommandStatus(im.StatusSuccess)
-	})
-	ep.HandleCommand(OnOffClusterID, ToggleCommandID, func(*im.CommandRequest) im.CommandResult {
-		c.Toggle()
-		return im.CommandStatus(im.StatusSuccess)
-	})
-	ep.HandleCommand(OnOffClusterID, OffWithEffectCommandID, func(*im.CommandRequest) im.CommandResult {
-		// The effect itself is the hardware's; the cluster turns off and
-		// keeps the global scene control (1.5.7.4).
-		c.mutex.Lock()
-		c.globalSceneControl = false
-		c.mutex.Unlock()
-		c.endpoint.NotifyAttributeChanged(OnOffClusterID, GlobalSceneControlAttributeID)
-		c.Set(false)
-		return im.CommandStatus(im.StatusSuccess)
-	})
-	ep.HandleCommand(OnOffClusterID, OnWithRecallGlobalSceneCommandID, func(*im.CommandRequest) im.CommandResult {
-		c.mutex.Lock()
-		changed := !c.globalSceneControl
-		c.globalSceneControl = true
-		c.mutex.Unlock()
-		if changed {
-			c.endpoint.NotifyAttributeChanged(OnOffClusterID, GlobalSceneControlAttributeID)
-		}
-		c.Set(true)
-		return im.CommandStatus(im.StatusSuccess)
-	})
-	ep.HandleCommand(OnOffClusterID, OnWithTimedOffCommandID, c.onWithTimedOff)
+	}); err != nil {
+		return err
+	}
+	return c.handleCommands(dc)
 }
 
-func (c *OnOff) handleUint16(ep Endpoint, attribute im.AttributeID, v *uint16) {
-	ep.HandleAttribute(OnOffClusterID, attribute, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
-		c.mutex.Lock()
-		defer c.mutex.Unlock()
-		enc.PutUnsigned2(tag, *v)
-		return im.StatusSuccess
-	})
-	ep.HandleAttributeWrite(OnOffClusterID, attribute, func(req *im.AttributeWriteRequest) im.Status {
-		_, elem, err := req.Decoder()
-		if err != nil {
-			return im.StatusInvalidDataType
+// startUpOnOff returns the value OnOff starts with: the stored one, as
+// StartUpOnOff changes it (1.5.6.6).
+func startUpOnOff(dc *device.Cluster) bool {
+	previous, _ := dc.Get("OnOff")
+	on, _ := previous.(bool)
+	startUp, _ := dc.Get("StartUpOnOff")
+	switch startUp {
+	case uint64(0):
+		return false
+	case uint64(1):
+		return true
+	case uint64(startUpOnOffToggle):
+		return !on
+	}
+	return on
+}
+
+func (c *OnOff) handleCommands(dc *device.Cluster) error {
+	status := func(h func()) device.ClusterCommandHandler {
+		return func(*device.CommandRequest) im.CommandResult {
+			h()
+			return im.CommandStatus(im.StatusSuccess)
 		}
-		n, ok := elem.Unsigned()
-		if !ok {
-			return im.StatusInvalidDataType
-		}
-		if 0xFFFF < n {
-			return im.StatusConstraintError
-		}
-		c.mutex.Lock()
-		defer c.mutex.Unlock()
-		*v = uint16(n)
-		return im.StatusSuccess
-	})
+	}
+	return errors.Join(
+		dc.HandleCommand("Off", status(func() { c.Set(false) })),
+		dc.HandleCommand("On", status(func() { c.Set(true) })),
+		dc.HandleCommand("Toggle", status(c.Toggle)),
+		// The effect itself is the hardware's; the cluster turns off and
+		// keeps the global scene control (1.5.7.4).
+		dc.HandleCommand("OffWithEffect", status(func() {
+			c.setAttribute("GlobalSceneControl", false)
+			c.Set(false)
+		})),
+		dc.HandleCommand("OnWithRecallGlobalScene", status(func() {
+			c.setAttribute("GlobalSceneControl", true)
+			c.Set(true)
+		})),
+		dc.HandleCommand("OnWithTimedOff", c.onWithTimedOff),
+	)
+}
+
+// setAttribute sets an attribute of the cluster, which reports it if it
+// changed.
+func (c *OnOff) setAttribute(name string, v any) {
+	c.mutex.Lock()
+	dc := c.cluster
+	c.mutex.Unlock()
+	if dc == nil {
+		return
+	}
+	if old, err := dc.Get(name); err == nil && old == v {
+		return
+	}
+	if err := dc.Set(name, v); err != nil {
+		log.Warnf("cluster: On/Off %s: %v", name, err)
+	}
 }
 
 // onWithTimedOff turns on for OnTime tenths of a second (1.5.7.6). The
 // countdown is not reflected in the OnTime attribute; the light turns off
 // when it ends.
-func (c *OnOff) onWithTimedOff(req *im.CommandRequest) im.CommandResult {
-	control, _ := unsignedField(req, 0)
-	onTime, ok1 := unsignedField(req, 1)
-	offWaitTime, ok2 := unsignedField(req, 2)
-	if !ok1 || !ok2 || 0xFFFE < onTime || 0xFFFE < offWaitTime {
-		return im.CommandStatus(im.StatusInvalidCommand)
-	}
+func (c *OnOff) onWithTimedOff(req *device.CommandRequest) im.CommandResult {
+	control, _ := req.Fields["OnOffControl"].(uint64)
+	onTime, _ := req.Fields["OnTime"].(uint64)
+	offWaitTime, _ := req.Fields["OffWaitTime"].(uint64)
 	if control&onWithTimedOffAcceptOnlyOn != 0 && !c.On() {
 		return im.CommandStatus(im.StatusSuccess)
 	}
 	c.mutex.Lock()
-	c.onTime = max(c.onTime, uint16(onTime))
-	c.offWaitTime = uint16(offWaitTime)
+	c.onTime = max(c.onTime, uint16(onTime)) //nolint:gosec // checked against int16u
+	current := uint64(c.onTime)
 	d := time.Duration(c.onTime) * 100 * time.Millisecond
 	if c.delayedOff != nil {
 		c.delayedOff.Stop()
@@ -257,8 +227,8 @@ func (c *OnOff) onWithTimedOff(req *im.CommandRequest) im.CommandResult {
 		c.update(func(on bool) bool { return on && generation != c.offGeneration })
 	})
 	c.mutex.Unlock()
-	c.endpoint.NotifyAttributeChanged(OnOffClusterID, OnTimeAttributeID)
-	c.endpoint.NotifyAttributeChanged(OnOffClusterID, OffWaitTimeAttributeID)
+	c.setAttribute("OnTime", current)
+	c.setAttribute("OffWaitTime", offWaitTime)
 	c.Set(true)
 	return im.CommandStatus(im.StatusSuccess)
 }
@@ -293,7 +263,6 @@ func (c *OnOff) update(next func(on bool) bool) {
 		c.delayedOff = nil
 		c.offGeneration++
 	}
-	ep := c.endpoint
 	handler := c.onChange
 	invalidateScene := c.invalidateScene
 	c.mutex.Unlock()
@@ -306,9 +275,7 @@ func (c *OnOff) update(next func(on bool) bool) {
 	if invalidateScene != nil {
 		invalidateScene()
 	}
-	if ep != nil {
-		ep.NotifyAttributeChanged(OnOffClusterID, OnOffAttributeID)
-	}
+	c.setAttribute("OnOff", on)
 }
 
 func unsignedField(req *im.CommandRequest, tag uint8) (uint64, bool) {

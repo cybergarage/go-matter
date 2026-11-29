@@ -130,7 +130,7 @@ func (d *Device) Catalog() (*datamodel.Catalog, error) {
 // or a bitmap, an int64, a float64, a string, a []byte, a []any for a list
 // and a Fields for a structure, nil for null.
 type Cluster struct {
-	ep          *Endpoint
+	ep          ClusterHost
 	def         datamodel.Cluster
 	catalog     *datamodel.Catalog
 	featureMap  uint32
@@ -142,6 +142,7 @@ type Cluster struct {
 	writers    map[im.AttributeID]WriteHandler
 	registered map[im.AttributeID]bool
 	persistent map[im.AttributeID]bool
+	computed   map[im.AttributeID]func() any
 	// fabricRemoval reports whether the cluster removes the entries of a
 	// removed fabric from its fabric-scoped lists.
 	fabricRemoval bool
@@ -185,7 +186,7 @@ func (ep *Endpoint) Cluster(name string) (*Cluster, bool) {
 	ep.device.mu.Lock()
 	defer ep.device.mu.Unlock()
 	for key, c := range ep.device.clusters {
-		if key.endpoint == ep.id && strings.EqualFold(c.def.Name, name) {
+		if c != nil && key.endpoint == ep.id && strings.EqualFold(c.def.Name, name) {
 			return c, true
 		}
 	}
@@ -197,10 +198,75 @@ func (ep *Endpoint) ClusterByID(id im.ClusterID) (*Cluster, bool) {
 	ep.device.mu.Lock()
 	defer ep.device.mu.Unlock()
 	c, ok := ep.device.clusters[clusterKey{endpoint: ep.id, cluster: id}]
-	return c, ok
+	return c, ok && c != nil
+}
+
+// ClusterHost is where a Cluster serves its attributes, commands and
+// events: an endpoint of a device, as *Endpoint is, or a test's stand-in
+// for one.
+type ClusterHost interface {
+	// ID returns the endpoint's number.
+	ID() im.EndpointID
+	HandleAttribute(cluster im.ClusterID, attribute im.AttributeID, r im.AttributeReader, opts ...im.HandlerOption)
+	HandleAttributeRead(cluster im.ClusterID, attribute im.AttributeID, h im.AttributeReadHandler, opts ...im.HandlerOption)
+	HandleAttributeWrite(cluster im.ClusterID, attribute im.AttributeID, h im.AttributeWriteHandler, opts ...im.HandlerOption)
+	HandleCommand(cluster im.ClusterID, command im.CommandID, h im.CommandHandler, opts ...im.HandlerOption)
+	NotifyAttributeChanged(cluster im.ClusterID, attribute im.AttributeID)
+	// HandleEvent declares an event of a cluster; EmitEvent emits one.
+	HandleEvent(cluster im.ClusterID, event im.EventID, opts ...im.HandlerOption)
+	EmitEvent(cluster im.ClusterID, event im.EventID, priority im.EventPriority, data im.EventWriter, opts ...im.EventOption) (uint64, error)
+	// AcceptedCommands returns the commands registered for a cluster.
+	AcceptedCommands(cluster im.ClusterID) []im.CommandID
+	// AccessingFabric returns the fabric index a session accesses on.
+	AccessingFabric(sess im.SecureSession) uint8
+	// HandleFabricRemoved registers h for the fabrics RemoveFabric removes.
+	HandleFabricRemoved(h func(fabricIndex uint8))
+	// Catalog returns the catalog the cluster is defined in.
+	Catalog() (*datamodel.Catalog, error)
+	// AttributeStore returns the store of the nonvolatile attributes, if
+	// there is one.
+	AttributeStore() (store.AttributeStore, bool)
+}
+
+// NewCluster serves the cluster the catalog names name on host, as
+// Endpoint.AddCluster does, without the endpoint knowing of it: for the
+// cluster servers built on a Cluster, such as those of
+// matter/device/cluster, whatever their host.
+func NewCluster(host ClusterHost, name string, opts ...ClusterOption) (*Cluster, error) {
+	catalog, err := host.Catalog()
+	if err != nil {
+		return nil, err
+	}
+	def, ok := catalog.ClusterByName(name)
+	if !ok {
+		return nil, fmt.Errorf("%w: %q", ErrUnknownCluster, name)
+	}
+	return newCluster(host, catalog, def, opts)
 }
 
 func (ep *Endpoint) addCluster(catalog *datamodel.Catalog, def datamodel.Cluster, opts []ClusterOption) (*Cluster, error) {
+	key := clusterKey{endpoint: ep.id, cluster: def.ID}
+	d := ep.device
+	d.mu.Lock()
+	if _, ok := d.clusters[key]; ok {
+		d.mu.Unlock()
+		return nil, fmt.Errorf("%w: %s on endpoint %d", ErrClusterExists, def.Name, ep.id)
+	}
+	// Reserved, so that two AddCluster calls cannot both build it.
+	d.clusters[key] = nil
+	d.mu.Unlock()
+	c, err := newCluster(ep, catalog, def, opts)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err != nil {
+		delete(d.clusters, key)
+		return nil, err
+	}
+	d.clusters[key] = c
+	return c, nil
+}
+
+func newCluster(host ClusterHost, catalog *datamodel.Catalog, def datamodel.Cluster, opts []ClusterOption) (*Cluster, error) {
 	var o clusterOptions
 	for _, opt := range opts {
 		opt(&o)
@@ -213,7 +279,7 @@ func (ep *Endpoint) addCluster(catalog *datamodel.Catalog, def datamodel.Cluster
 		return nil, err
 	}
 	c := &Cluster{
-		ep:          ep,
+		ep:          host,
 		def:         def,
 		catalog:     catalog,
 		featureMap:  featureMap,
@@ -224,33 +290,21 @@ func (ep *Endpoint) addCluster(catalog *datamodel.Catalog, def datamodel.Cluster
 		writers:     map[im.AttributeID]WriteHandler{},
 		registered:  map[im.AttributeID]bool{},
 		persistent:  map[im.AttributeID]bool{},
+		computed:    map[im.AttributeID]func() any{},
 
 		fabricRemoval: false,
 	}
-	key := clusterKey{endpoint: ep.id, cluster: def.ID}
-	d := ep.device
-	d.mu.Lock()
-	if _, ok := d.clusters[key]; ok {
-		d.mu.Unlock()
-		return nil, fmt.Errorf("%w: %s on endpoint %d", ErrClusterExists, def.Name, ep.id)
-	}
-	if d.clusters == nil {
-		d.clusters = map[clusterKey]*Cluster{}
-	}
-	d.clusters[key] = c
-	d.mu.Unlock()
-
-	ep.HandleAttribute(def.ID, featureMapAttribute, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
-		enc.PutUnsigned4(tag, c.featureMap)
-		return im.StatusSuccess
-	})
-	ep.HandleAttribute(def.ID, clusterRevisionAttribute, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
-		enc.PutUnsigned2(tag, def.Revision)
-		return im.StatusSuccess
-	})
 	if err := c.declareEvents(); err != nil {
 		return nil, err
 	}
+	host.HandleAttribute(def.ID, featureMapAttribute, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
+		enc.PutUnsigned4(tag, c.featureMap)
+		return im.StatusSuccess
+	})
+	host.HandleAttribute(def.ID, clusterRevisionAttribute, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
+		enc.PutUnsigned2(tag, def.Revision)
+		return im.StatusSuccess
+	})
 	return c, nil
 }
 
@@ -487,8 +541,12 @@ func (c *Cluster) GetByID(id im.AttributeID) (any, error) {
 
 func (c *Cluster) get(a datamodel.Attribute) (any, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	compute := c.computed[a.ID]
 	v, ok := c.values[a.ID]
+	c.mu.Unlock()
+	if compute != nil {
+		return compute(), nil
+	}
 	if !ok {
 		return nil, fmt.Errorf("%w: %s %s", ErrNoValue, c.def.Name, a.Name)
 	}
@@ -517,8 +575,11 @@ func (c *Cluster) register(a datamodel.Attribute, f command.Field) {
 func (c *Cluster) registerRead(a datamodel.Attribute, f command.Field, read im.Privilege) {
 	c.ep.HandleAttribute(c.def.ID, a.ID, func(enc tlv.Encoder, tag tlv.Tag) im.Status {
 		c.mu.Lock()
-		v := c.values[a.ID]
+		v, compute := c.values[a.ID], c.computed[a.ID]
 		c.mu.Unlock()
+		if compute != nil {
+			v = compute()
+		}
 		if err := f.EncodeValue(enc, tag, v); err != nil {
 			return im.StatusFailure
 		}
@@ -685,7 +746,7 @@ func (c *Cluster) Problems() ([]conformance.Problem, error) {
 		}
 	}
 	c.mu.Unlock()
-	for _, id := range c.ep.server.AcceptedCommands(c.ep.id, c.def.ID) {
+	for _, id := range c.ep.AcceptedCommands(c.def.ID) {
 		in.Commands[uint32(id)] = true
 	}
 	evs, err := conformance.Events(c.def)
@@ -726,8 +787,7 @@ func (c *Cluster) SetPersistent(name string, initial any) error {
 // attributeStore returns the store of the device's nonvolatile
 // attributes, if it has one.
 func (c *Cluster) attributeStore() (store.AttributeStore, bool) {
-	s, ok := c.ep.device.store.(store.AttributeStore)
-	return s, ok
+	return c.ep.AttributeStore()
 }
 
 // load returns the value stored for an attribute, if one is and it is
@@ -737,7 +797,7 @@ func (c *Cluster) load(a datamodel.Attribute, f command.Field) (any, bool) {
 	if !ok {
 		return nil, false
 	}
-	b, ok, err := s.LoadAttribute(uint16(c.ep.id), uint32(c.def.ID), uint32(a.ID))
+	b, ok, err := s.LoadAttribute(uint16(c.ep.ID()), uint32(c.def.ID), uint32(a.ID))
 	if err != nil || !ok {
 		if err != nil {
 			log.Warnf("device: %s %s: %v", c.def.Name, a.Name, err)
@@ -770,7 +830,7 @@ func (c *Cluster) save(a datamodel.Attribute, f command.Field, v any) error {
 	if err := f.EncodeValue(enc, tlv.NewAnonymousTag(), v); err != nil {
 		return err
 	}
-	if err := s.SaveAttribute(uint16(c.ep.id), uint32(c.def.ID), uint32(a.ID), enc.Bytes()); err != nil {
+	if err := s.SaveAttribute(uint16(c.ep.ID()), uint32(c.def.ID), uint32(a.ID), enc.Bytes()); err != nil {
 		return fmt.Errorf("device: %s %s: %w", c.def.Name, a.Name, err)
 	}
 	return nil
@@ -874,5 +934,45 @@ func zeroValue(f command.Field) any {
 		}
 		return members
 	}
+	return nil
+}
+
+// Compute serves an attribute, by name, whose value compute gives when it
+// is read, such as IdentifyTime, which counts down: the value is not
+// reported when it changes by itself, only when Changed says so, as for
+// an attribute whose changes are omitted from the reports. compute is
+// called with no lock of the cluster held; a value its type does not
+// take fails the read.
+func (c *Cluster) Compute(name string, compute func() any) error {
+	a, err := c.attribute(name)
+	if err != nil {
+		return err
+	}
+	f, err := c.field(a)
+	if err != nil {
+		return err
+	}
+	if fabricScopedList(f) {
+		return fmt.Errorf("%w: %s %s is fabric-scoped", ErrUnsupportedAttribute, c.def.Name, a.Name)
+	}
+	c.mu.Lock()
+	c.computed[a.ID] = compute
+	first := !c.registered[a.ID]
+	c.registered[a.ID] = true
+	c.mu.Unlock()
+	if first {
+		c.register(a, f)
+	}
+	return nil
+}
+
+// Changed reports an attribute, by name, to the subscriptions, for one
+// Compute serves.
+func (c *Cluster) Changed(name string) error {
+	a, err := c.attribute(name)
+	if err != nil {
+		return err
+	}
+	c.ep.NotifyAttributeChanged(c.def.ID, a.ID)
 	return nil
 }

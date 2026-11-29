@@ -62,9 +62,13 @@ func TestSubscribeToDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cluster.NewIdentify(cluster.IdentifyTypeLightOutput).Register(ep)
+	if err := cluster.NewIdentify(cluster.IdentifyTypeLightOutput).Register(ep); err != nil {
+		t.Fatal(err)
+	}
 	light := cluster.NewOnOff()
-	light.Register(ep)
+	if err := light.Register(ep); err != nil {
+		t.Fatal(err)
+	}
 
 	mpc := buildManualPairingCodeForTest(t, subscribeLightDiscriminator, deviceCommissioningPasscode, testcreds.VendorID, testcreds.ProductID)
 	pairingCode, err := encoding.NewPairingCodeFromString(mpc)
