@@ -299,6 +299,9 @@ type Device struct {
 	catalogErr  error
 	// clusters are the dynamic clusters of the endpoints.
 	clusters map[clusterKey]*Cluster
+	// endpointIDs counts the numbers NewEndpointID hands out.
+	endpointIDMu sync.Mutex
+	endpointIDs  *store.PersistentCounter
 	// bootReason is why the device booted (WithBootReason).
 	bootReason BootReason
 	basicInfo  *basicInformation
@@ -345,7 +348,7 @@ type Device struct {
 	groups *groupMessaging
 	// fabricRemovedHandlers are the application clusters' handlers of
 	// RemoveFabric.
-	fabricRemovedHandlers []func(fabricIndex uint8)
+	fabricRemovedHandlers []fabricRemovedHandler
 	// caseResumptions keeps the CASE sessions the device can resume
 	// (4.14.2.2), shared by its CASE responders.
 	caseResumptions caseprotocol.ResponderResumptionStore
@@ -378,14 +381,17 @@ func New(opts ...Option) (*Device, error) {
 		catalog:     nil,
 		catalogErr:  nil,
 		clusters:    map[clusterKey]*Cluster{},
-		failSafe:    nil,
-		cases:       map[string]*peerTransport{},
-		sessions:    map[types.SessionID]*Session{},
-		opCreds:     nil,
-		descriptors: nil,
-		diagnostics: nil,
-		groupKeys:   nil,
-		groups:      nil,
+
+		endpointIDMu: sync.Mutex{},
+		endpointIDs:  nil,
+		failSafe:     nil,
+		cases:        map[string]*peerTransport{},
+		sessions:     map[types.SessionID]*Session{},
+		opCreds:      nil,
+		descriptors:  nil,
+		diagnostics:  nil,
+		groupKeys:    nil,
+		groups:       nil,
 
 		fabricRemovedHandlers: nil,
 		caseResumptions:       caseprotocol.NewResponderResumptionStore(),

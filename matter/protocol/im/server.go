@@ -522,3 +522,34 @@ func sendStatusResponse(sess SecureSession, exchange message.ExchangeID, status 
 	}
 	return sendIMResponse(sess, exchange, message.StatusResponseMessage, enc.Bytes())
 }
+
+// RemoveEndpoint removes what is registered on an endpoint: its
+// attributes, writes, commands and events, as when a bridged device goes.
+// The events it emitted stay in the log, unreadable as their paths are no
+// longer declared.
+func (s *Server) RemoveEndpoint(endpoint EndpointID) {
+	s.mutex.Lock()
+	for p := range s.attributes {
+		if p.Endpoint == endpoint {
+			delete(s.attributes, p)
+		}
+	}
+	for p := range s.writes {
+		if p.Endpoint == endpoint {
+			delete(s.writes, p)
+		}
+	}
+	for p := range s.commands {
+		if p.endpoint == endpoint {
+			delete(s.commands, p)
+		}
+	}
+	s.mutex.Unlock()
+	s.events.mutex.Lock()
+	defer s.events.mutex.Unlock()
+	for p := range s.events.declared {
+		if p.Endpoint == endpoint {
+			delete(s.events.declared, p)
+		}
+	}
+}

@@ -108,7 +108,14 @@ func (ep *Endpoint) AccessingFabric(sess im.SecureSession) uint8 {
 func (ep *Endpoint) HandleFabricRemoved(h func(fabricIndex uint8)) {
 	ep.device.mu.Lock()
 	defer ep.device.mu.Unlock()
-	ep.device.fabricRemovedHandlers = append(ep.device.fabricRemovedHandlers, h)
+	ep.device.fabricRemovedHandlers = append(ep.device.fabricRemovedHandlers, fabricRemovedHandler{endpoint: ep.id, handler: h})
+}
+
+// fabricRemovedHandler is a handler HandleFabricRemoved registered, with
+// its endpoint, which RemoveEndpoint drops it with.
+type fabricRemovedHandler struct {
+	endpoint im.EndpointID
+	handler  func(fabricIndex uint8)
 }
 
 // GroupMembership is a group an endpoint is in, with the name it was
