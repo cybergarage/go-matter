@@ -139,3 +139,37 @@ func TestBridgedNodeKeepsItsMadeUniqueID(t *testing.T) {
 		t.Fatalf("the UniqueID after a restart = %q, before %q", again, first)
 	}
 }
+
+func TestAddClustersFromToABridgedNode(t *testing.T) {
+	d, sess := startCommissioning(t)
+	agg, err := d.AddAggregator(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := agg.AddBridgedNode(2, BridgedDeviceInfo{UniqueID: "u"}, OnOffLightDeviceType)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var relayed []string
+	omitted, err := node.AddClustersFrom([]ClusterDescription{
+		{ID: DescriptorClusterID},
+		{ID: bridgedDeviceBasicInformationID, Attributes: []im.AttributeID{0x0011}},
+		{ID: onOffID, FeatureMap: 0x01, Attributes: []im.AttributeID{0x0000, 0x4003}, AcceptedCommands: []im.CommandID{0x00, 0x01, 0x02}},
+	}, func(c *Cluster, req *CommandRequest) im.CommandResult {
+		relayed = append(relayed, req.Name)
+		return im.CommandStatus(im.StatusSuccess)
+	})
+	if err != nil || len(omitted) != 0 {
+		t.Fatalf("AddClustersFrom = %v, %v", omitted, err)
+	}
+	if got := readUintList(t, sess, 2, onOffID, im.AcceptedCommandListAttributeID); !slices.Equal(got, []uint64{0, 1, 2}) {
+		t.Fatalf("AcceptedCommandList = %v", got)
+	}
+	if resp, err := im.Invoke(sess, 2, onOffID, 0x01, nil); err != nil || !resp.IsSuccess() || !slices.Equal(relayed, []string{"On"}) {
+		t.Fatalf("On = %+v, %v; relayed %v", resp, err, relayed)
+	}
+	// The Bridged Device Basic Information is the node's own.
+	if v, _ := node.Info.Get("UniqueID"); v != "u" {
+		t.Fatalf("UniqueID = %#v", v)
+	}
+}

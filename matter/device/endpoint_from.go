@@ -16,6 +16,7 @@ package device
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/cybergarage/go-matter/matter/protocol/im"
 )
@@ -75,16 +76,30 @@ func (d *Device) AddEndpointFrom(id im.EndpointID, desc EndpointDescription, h E
 	if err != nil {
 		return nil, nil, err
 	}
-	catalog, err := d.Catalog()
+	omitted, err := ep.AddClustersFrom(desc.Clusters, h)
 	if err != nil {
 		return nil, nil, err
 	}
+	return ep, omitted, nil
+}
+
+// AddClustersFrom adds to the endpoint server clusters of the shape the
+// descriptions give, as AddEndpointFrom does, such as a bridged device's
+// clusters on its Bridged Node or on an endpoint under it. A description
+// of a cluster the endpoint serves already, such as the Descriptor, is
+// left out.
+func (ep *Endpoint) AddClustersFrom(clusters []ClusterDescription, h EndpointCommandHandler) ([]Omission, error) {
+	catalog, err := ep.device.Catalog()
+	if err != nil {
+		return nil, err
+	}
+	served := ep.server.Clusters(ep.id)
 	var omitted []Omission
 	omit := func(cluster im.ClusterID, element string, err error) {
 		omitted = append(omitted, Omission{Cluster: cluster, Element: element, Reason: err.Error()})
 	}
-	for _, cd := range desc.Clusters {
-		if cd.ID == DescriptorClusterID {
+	for _, cd := range clusters {
+		if cd.ID == DescriptorClusterID || slices.Contains(served, cd.ID) {
 			continue
 		}
 		def, ok := catalog.Cluster(cd.ID)
@@ -94,7 +109,7 @@ func (d *Device) AddEndpointFrom(id im.EndpointID, desc EndpointDescription, h E
 		}
 		known, err := definedFeatures(def)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if unknown := cd.FeatureMap &^ known; unknown != 0 {
 			omit(cd.ID, fmt.Sprintf("FeatureMap bits 0x%X", unknown), ErrUnknownFeature)
@@ -135,5 +150,5 @@ func (d *Device) AddEndpointFrom(id im.EndpointID, desc EndpointDescription, h E
 			}
 		}
 	}
-	return ep, omitted, nil
+	return omitted, nil
 }
