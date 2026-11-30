@@ -58,6 +58,14 @@ type descriptors struct {
 	mutex       sync.Mutex
 	server      *im.Server
 	deviceTypes map[im.EndpointID][]DeviceType
+	// parents are the parents of the endpoints which have one, other than
+	// the root (9.2. Endpoint Composition).
+	parents map[im.EndpointID]im.EndpointID
+	// tree tells whether an endpoint's device types compose it in the
+	// tree pattern, its PartsList listing its children only, rather than
+	// in the full-family pattern, every descendant. Unset, it is the
+	// full-family pattern.
+	tree func(deviceTypes []DeviceType) bool
 }
 
 func newDescriptors(server *im.Server) *descriptors {
@@ -65,7 +73,28 @@ func newDescriptors(server *im.Server) *descriptors {
 		mutex:       sync.Mutex{},
 		server:      server,
 		deviceTypes: map[im.EndpointID][]DeviceType{},
+		parents:     map[im.EndpointID]im.EndpointID{},
+		tree:        nil,
 	}
+}
+
+// setParent makes parent the parent of an endpoint.
+func (ds *descriptors) setParent(endpoint, parent im.EndpointID) {
+	ds.mutex.Lock()
+	defer ds.mutex.Unlock()
+	ds.parents[endpoint] = parent
+}
+
+// ancestors returns the endpoints whose PartsList lists an endpoint: its
+// parents, up to the root.
+func (ds *descriptors) ancestors(endpoint im.EndpointID) []im.EndpointID {
+	ds.mutex.Lock()
+	defer ds.mutex.Unlock()
+	var up []im.EndpointID
+	for p, ok := ds.parents[endpoint]; ok; p, ok = ds.parents[p] {
+		up = append(up, p)
+	}
+	return append(up, rootEndpoint)
 }
 
 // addNew registers the Descriptor cluster on endpoint with its device
@@ -156,19 +185,51 @@ func (ds *descriptors) hasDeviceType(endpoint im.EndpointID, id uint32) bool {
 // other endpoint with a Descriptor, and for the others none, since the
 // device composes its endpoints flat under the root (9.5.6.4).
 func (ds *descriptors) parts(endpoint im.EndpointID) []im.EndpointID {
-	if endpoint != rootEndpoint {
-		return nil
-	}
+	ds.mutex.Lock()
+	types := ds.deviceTypes[endpoint]
+	tree := ds.tree
+	ds.mutex.Unlock()
+	// Endpoint 0 lists every other endpoint (9.2.1); one composed in the
+	// tree pattern its children; another every descendant.
+	childrenOnly := endpoint != rootEndpoint && tree != nil && ds.hasChildren(endpoint) && tree(types)
 	ds.mutex.Lock()
 	defer ds.mutex.Unlock()
 	parts := make([]im.EndpointID, 0, len(ds.deviceTypes))
 	for ep := range ds.deviceTypes {
-		if ep != rootEndpoint {
+		if ep == rootEndpoint || ep == endpoint {
+			continue
+		}
+		if endpoint == rootEndpoint || ds.descendsLocked(ep, endpoint, childrenOnly) {
 			parts = append(parts, ep)
 		}
 	}
 	slices.Sort(parts)
 	return parts
+}
+
+func (ds *descriptors) hasChildren(endpoint im.EndpointID) bool {
+	ds.mutex.Lock()
+	defer ds.mutex.Unlock()
+	for _, p := range ds.parents {
+		if p == endpoint {
+			return true
+		}
+	}
+	return false
+}
+
+// descendsLocked reports whether an endpoint is a child of another, or,
+// unless childOnly, a descendant of it.
+func (ds *descriptors) descendsLocked(endpoint, ancestor im.EndpointID, childOnly bool) bool {
+	for p, ok := ds.parents[endpoint]; ok; p, ok = ds.parents[p] {
+		if p == ancestor {
+			return true
+		}
+		if childOnly {
+			return false
+		}
+	}
+	return false
 }
 
 func encodeUint32List(enc tlv.Encoder, tag tlv.Tag, n int, item func(int) uint32) im.Status {

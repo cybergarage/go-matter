@@ -462,6 +462,7 @@ func New(opts ...Option) (*Device, error) {
 	d.networking.register(d.imServer)
 	(&administratorCommissioning{device: d}).register(d.imServer)
 	d.descriptors = newDescriptors(d.imServer)
+	d.descriptors.tree = d.composedInTree
 	d.descriptors.add(rootEndpoint, RootNodeDeviceType)
 	d.registerEvents()
 	return d, nil
