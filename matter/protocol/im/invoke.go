@@ -58,7 +58,15 @@ type InvokeResponse struct {
 	// Payload holds the decoded top-level fields of the command's response
 	// data (CommandDataIB's CommandFields structure), keyed by context tag
 	// number. It is nil for responses that only carry a status (no data).
+	// A field which is a list or a structure is in Fields only.
 	Payload map[uint8]tlv.Element
+	// CommandID is the response command, such as AddGroupResponse, of a
+	// response with data.
+	CommandID CommandID
+	// Fields is the response's CommandFields structure as it arrived,
+	// tagged ContextTag(1), as CommandResponse takes it: what a bridge
+	// relays. It is nil for responses that only carry a status.
+	Fields []byte
 }
 
 // IsSuccess returns true when the invocation completed without error.

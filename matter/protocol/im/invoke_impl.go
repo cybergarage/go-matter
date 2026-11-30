@@ -478,16 +478,30 @@ func parseCommandDataIB(dec tlv.Decoder, resp *InvokeResponse) error {
 			continue
 		}
 		switch ct.ContextNumber() {
+		case 0: // CommandPathIB
+			if !elem.Type().IsList() && !elem.Type().IsStructure() {
+				return fmt.Errorf("CommandPathIB is not a list")
+			}
+			if err := parseResponseCommandPath(dec, resp); err != nil {
+				return err
+			}
 		case 1: // CommandFields
 			if !elem.Type().IsStructure() {
 				return fmt.Errorf("CommandFields is not a structure")
 			}
-			payload, err := parseFlatFields(dec)
+			enc := tlv.NewEncoder()
+			if err := copyElement(dec, elem, enc, tlv.NewContextTag(1)); err != nil {
+				return err
+			}
+			resp.Fields = enc.Bytes()
+			fields := tlv.NewDecoderWithBytes(resp.Fields)
+			fields.Next()
+			payload, err := parseFlatFields(fields)
 			if err != nil {
 				return err
 			}
 			resp.Payload = payload
-		default: // CommandPathIB (0) and any future fields.
+		default: // Any future fields.
 			if elem.Type().IsStructure() || elem.Type().IsList() || elem.Type().IsArray() {
 				if err := skipContainer(dec); err != nil {
 					return err
@@ -498,18 +512,40 @@ func parseCommandDataIB(dec tlv.Decoder, resp *InvokeResponse) error {
 	return dec.Error()
 }
 
-// parseFlatFields decodes a flat (non-nested) structure's context-tagged
-// elements into a map, assuming the caller has already consumed the
-// Structure-begin marker. This is sufficient for every command response this
-// client decodes (AttestationResponse, CertificateChainResponse, CSRResponse,
-// NOCResponse, NetworkConfigResponse, ConnectNetworkResponse), none of which
-// nest containers inside their command fields.
+// parseResponseCommandPath reads the command ID of a CommandPathIB,
+// assuming the caller has already consumed its begin marker.
+func parseResponseCommandPath(dec tlv.Decoder, resp *InvokeResponse) error {
+	for dec.Next() {
+		elem := dec.Element()
+		if elem.Type().IsEndOfContainer() {
+			return dec.Error()
+		}
+		if ct, ok := elem.Tag().(tlv.ContextTag); ok && ct.ContextNumber() == 2 {
+			if v, ok := elem.Unsigned(); ok {
+				resp.CommandID = CommandID(v)
+			}
+		}
+	}
+	return dec.Error()
+}
+
+// parseFlatFields decodes a structure's context-tagged elements into a
+// map, assuming the caller has already consumed the Structure-begin
+// marker. A field which is a container is skipped, with its contents: the
+// responses this client decodes (AttestationResponse, CSRResponse,
+// NOCResponse, ...) have none, and a relay takes InvokeResponse.Fields.
 func parseFlatFields(dec tlv.Decoder) (map[uint8]tlv.Element, error) {
 	out := make(map[uint8]tlv.Element)
 	for dec.Next() {
 		elem := dec.Element()
 		if elem.Type().IsEndOfContainer() {
 			return out, dec.Error()
+		}
+		if elem.Type().IsContainer() {
+			if err := skipContainer(dec); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		ct, ok := elem.Tag().(tlv.ContextTag)
 		if !ok {
