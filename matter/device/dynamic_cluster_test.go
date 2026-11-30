@@ -19,6 +19,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/cybergarage/go-matter/matter/datamodel"
 	"github.com/cybergarage/go-matter/matter/datamodel/command"
 	"github.com/cybergarage/go-matter/matter/datamodel/conformance"
 	"github.com/cybergarage/go-matter/matter/encoding/tlv"
@@ -298,6 +299,41 @@ func TestDynamicClusterResponsesAndEvents(t *testing.T) {
 	if name, ok := resp.Payload[2].UTF8(); !ok || name != "kitchen" {
 		t.Fatalf("ViewGroupResponse GroupName = %v", resp.Payload[2])
 	}
+	if resp.CommandID != 0x01 || len(resp.Fields) == 0 {
+		t.Fatalf("ViewGroupResponse command 0x%02X, fields %x", uint32(resp.CommandID), resp.Fields)
+	}
+	// A response with a list: Payload has the fields but the list, Fields
+	// all of them.
+	if err := groups.HandleCommand("GetGroupMembership", func(*CommandRequest) im.CommandResult {
+		r, err := groups.Response("GetGroupMembershipResponse", Fields{"Capacity": 3, "GroupList": []any{1, 2}})
+		if err != nil {
+			t.Error(err)
+		}
+		return r
+	}); err != nil {
+		t.Fatal(err)
+	}
+	enc = tlv.NewEncoder()
+	enc.BeginStructure(tlv.NewContextTag(1))
+	enc.BeginArray(tlv.NewContextTag(0))
+	_ = enc.EndContainer()
+	_ = enc.EndContainer()
+	resp, err = im.Invoke(sess, 1, 0x0004, 0x02, enc.Bytes())
+	if err != nil || !resp.IsSuccess() || resp.CommandID != 0x02 {
+		t.Fatalf("GetGroupMembership = %+v, %v", resp, err)
+	}
+	if capacity, ok := resp.Payload[0].Unsigned(); !ok || capacity != 3 {
+		t.Fatalf("Capacity = %v", resp.Payload[0])
+	}
+	membership, err := command.NewResponse(mustCatalog(t, ep), 0x0004, 0x02)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec := tlv.NewDecoderWithBytes(resp.Fields)
+	dec.Next()
+	if fields, err := membership.Decode(dec, dec.Element()); err != nil || !slices.Equal(fields["GroupList"].([]any), []any{uint64(1), uint64(2)}) {
+		t.Fatalf("relayed fields = %v, %v", fields, err)
+	}
 	if _, err := groups.Response("NoSuchResponse", nil); !errors.Is(err, ErrUnknownName) {
 		t.Fatalf("an unknown response: %v", err)
 	}
@@ -349,4 +385,13 @@ func TestDynamicClusterProvisional(t *testing.T) {
 	if err := lc.Set("CurrentFrequency", 50); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func mustCatalog(t *testing.T, ep *Endpoint) *datamodel.Catalog {
+	t.Helper()
+	c, err := ep.Catalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
