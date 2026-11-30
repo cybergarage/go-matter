@@ -15,6 +15,7 @@
 package mattertest
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -74,5 +75,28 @@ func TestChipToolOperatesBridgedLight(t *testing.T) {
 	}
 	if out, err := chipTool.run(t, "bridgeddevicebasicinformation", "read", "reachable", n, "2"); err != nil || !strings.Contains(out, "Reachable: FALSE") {
 		t.Fatalf("chip-tool read reachable after SetReachable(false): %v", err)
+	}
+
+	// A bridged device added while the bridge runs, and removed.
+	id, err := d.dev.NewEndpointID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, err := agg.AddBridgedNode(id, device.BridgedDeviceInfo{UniqueID: "bridged-light-0002"}, device.OnOffLightDeviceType)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registerLight(t, added.Endpoint)
+	if out, err := chipTool.run(t, "descriptor", "read", "parts-list", n, "1"); err != nil || !strings.Contains(out, "PartsList: 2 entries") {
+		t.Fatalf("chip-tool read parts-list after adding endpoint %d: %v", id, err)
+	}
+	if _, err := chipTool.run(t, "onoff", "toggle", n, strconv.Itoa(int(id))); err != nil {
+		t.Fatalf("chip-tool onoff toggle of the added light: %v", err)
+	}
+	if err := d.dev.RemoveEndpoint(id); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := chipTool.run(t, "descriptor", "read", "parts-list", n, "1"); err != nil || !strings.Contains(out, "PartsList: 1 entries") {
+		t.Fatalf("chip-tool read parts-list after removing endpoint %d: %v", id, err)
 	}
 }

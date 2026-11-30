@@ -17,6 +17,7 @@ package device
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/cybergarage/go-logger/log"
@@ -399,10 +400,10 @@ func (d *Device) closeSessionLocked(sess *Session) {
 // notifyFabricRemoved tells the application clusters a fabric is gone.
 func (d *Device) notifyFabricRemoved(fabricIndex uint8) {
 	d.mu.Lock()
-	handlers := append([]func(uint8){}, d.fabricRemovedHandlers...)
+	handlers := slices.Clone(d.fabricRemovedHandlers)
 	d.mu.Unlock()
 	for _, h := range handlers {
-		h(fabricIndex)
+		h.handler(fabricIndex)
 	}
 }
 

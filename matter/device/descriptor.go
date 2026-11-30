@@ -78,6 +78,45 @@ func newDescriptors(server *im.Server) *descriptors {
 	}
 }
 
+// has reports whether the device has an endpoint.
+func (ds *descriptors) has(endpoint im.EndpointID) bool {
+	ds.mutex.Lock()
+	defer ds.mutex.Unlock()
+	_, ok := ds.deviceTypes[endpoint]
+	return ok
+}
+
+// descendants returns the endpoints under an endpoint, the deepest first.
+func (ds *descriptors) descendants(endpoint im.EndpointID) []im.EndpointID {
+	ds.mutex.Lock()
+	defer ds.mutex.Unlock()
+	return ds.descendantsLocked(endpoint)
+}
+
+func (ds *descriptors) descendantsLocked(endpoint im.EndpointID) []im.EndpointID {
+	var under []im.EndpointID
+	for child, p := range ds.parents {
+		if p == endpoint {
+			under = append(under, child)
+		}
+	}
+	slices.Sort(under)
+	all := make([]im.EndpointID, 0, len(under))
+	for _, child := range under {
+		all = append(all, ds.descendantsLocked(child)...)
+		all = append(all, child)
+	}
+	return all
+}
+
+// remove forgets an endpoint, and that it was any endpoint's parent.
+func (ds *descriptors) remove(endpoint im.EndpointID) {
+	ds.mutex.Lock()
+	defer ds.mutex.Unlock()
+	delete(ds.deviceTypes, endpoint)
+	delete(ds.parents, endpoint)
+}
+
 // setParent makes parent the parent of an endpoint.
 func (ds *descriptors) setParent(endpoint, parent im.EndpointID) {
 	ds.mutex.Lock()

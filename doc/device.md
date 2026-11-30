@@ -199,6 +199,15 @@ every descendant, as an Aggregator's lists its Bridged Nodes and their
 parts (9.2.1). A bridged device without a UniqueID of its own gets one
 made, which the device's store keeps.
 
+The bridged devices come and go while the bridge runs. `NewEndpointID`
+gives an endpoint number never handed out before on the device, kept in
+its store across restarts, since a bridge does not give a removed device's
+number to another (9.12.4); a bridge which keeps its own mapping of
+devices to endpoints can pass a number of its choice instead.
+`RemoveEndpoint` removes an endpoint and those under it, with their
+clusters, the values they kept, their groups and scenes, and reports the
+PartsLists which listed them.
+
 ### The clusters of `matter/device/cluster`
 
 On/Off, Identify, Groups and Scenes Management are built on dynamic
