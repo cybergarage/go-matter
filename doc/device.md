@@ -174,6 +174,31 @@ FeatureMap, AttributeList and AcceptedCommandList, with one handler for the
 commands: what a bridge needs. What the catalog does not define, such as a
 vendor's own cluster or attribute, is left out and returned.
 
+### Bridges
+
+A bridge shows the devices it bridges as endpoints of its own node
+(Matter Core 9.12): an Aggregator, which ecosystems look for on endpoint 1,
+and under it a Bridged Node for each device, with a Bridged Device Basic
+Information cluster.
+
+```go
+agg, _ := dev.AddAggregator(1)
+node, _ := agg.AddBridgedNode(2, device.BridgedDeviceInfo{
+    UniqueID: "…", NodeLabel: "Desk", VendorName: "Acme",
+}, device.OnOffLightDeviceType)
+_ = cluster.NewOnOff().Register(node.Endpoint) // or AddEndpointFrom's shape
+_ = node.Complete()
+_ = node.SetReachable(false) // reported, with a ReachableChanged event
+```
+
+`Endpoint.AddEndpoint` adds an endpoint as a child of another, as a
+composed device's parts are. The PartsList of endpoint 0 lists every other
+endpoint; that of an endpoint whose device type composes it in the tree
+pattern (Refrigerator, Oven, the cameras) its children; that of any other
+every descendant, as an Aggregator's lists its Bridged Nodes and their
+parts (9.2.1). A bridged device without a UniqueID of its own gets one
+made, which the device's store keeps.
+
 ### The clusters of `matter/device/cluster`
 
 On/Off, Identify, Groups and Scenes Management are built on dynamic

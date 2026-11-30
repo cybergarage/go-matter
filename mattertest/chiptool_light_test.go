@@ -43,6 +43,12 @@ func (d *chipToolDevice) addOnOffLight(t *testing.T) *cluster.OnOff {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return registerLight(t, ep)
+}
+
+// registerLight serves the clusters of an On/Off Light on ep.
+func registerLight(t *testing.T, ep *device.Endpoint) *cluster.OnOff {
+	t.Helper()
 	identify := cluster.NewIdentify(cluster.IdentifyTypeLightOutput)
 	if err := identify.Register(ep); err != nil {
 		t.Fatal(err)
