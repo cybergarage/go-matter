@@ -133,6 +133,13 @@ func (ds *descriptors) register(endpoint im.EndpointID) {
 	})
 }
 
+// types returns the device types of an endpoint.
+func (ds *descriptors) types(endpoint im.EndpointID) []DeviceType {
+	ds.mutex.Lock()
+	defer ds.mutex.Unlock()
+	return slices.Clone(ds.deviceTypes[endpoint])
+}
+
 // hasDeviceType reports whether an endpoint is of a device type.
 func (ds *descriptors) hasDeviceType(endpoint im.EndpointID, id uint32) bool {
 	ds.mutex.Lock()

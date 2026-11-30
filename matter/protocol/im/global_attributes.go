@@ -141,3 +141,14 @@ func (s *Server) AcceptedCommands(endpoint EndpointID, cluster ClusterID) []Comm
 	}
 	return commands
 }
+
+// Attributes returns the attributes registered for a cluster of an
+// endpoint, as its AttributeList reports them.
+func (s *Server) Attributes(endpoint EndpointID, cluster ClusterID) []AttributeID {
+	ids := s.globalList(endpoint, cluster, AttributeListAttributeID)
+	attributes := make([]AttributeID, len(ids))
+	for i, id := range ids {
+		attributes[i] = AttributeID(id)
+	}
+	return attributes
+}

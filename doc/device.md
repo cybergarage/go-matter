@@ -148,6 +148,32 @@ number, err := sw.Emit("InitialPress", device.Fields{"NewPosition": 1})
 The catalog is decoded when the first cluster is added (a few hundred milliseconds);
 `WithCatalog` shares one already decoded.
 
+### Endpoints from device types
+
+`Device.DeviceTypeByName` gives a device type of the catalog, and
+`Endpoint.Complete` adds the server clusters it requires (Matter Device
+Library) which the endpoint does not serve yet, with the features the
+device type and the clusters make mandatory, and sets their mandatory
+attributes to their defaults. `Endpoint.Problems` checks the endpoint
+against its device types: a required cluster, feature, attribute or
+command it lacks, a server cluster none of them has (which an ecosystem
+may take for another kind of device), and the conformance of each dynamic
+cluster.
+
+```go
+dt, _ := dev.DeviceTypeByName("Dimmable Light")
+ep, _ := dev.AddEndpoint(1, dt)
+_ = cluster.NewOnOff().Register(ep)  // the clusters with a behavior first
+err := ep.Complete(device.WithOptionalClusters("Binding"))
+problems, _ := ep.Problems()         // what the application still has to do
+```
+
+`Device.AddEndpointFrom` builds an endpoint of the shape a real device's
+endpoint has, from its DeviceTypeList, ServerList, and each cluster's
+FeatureMap, AttributeList and AcceptedCommandList, with one handler for the
+commands: what a bridge needs. What the catalog does not define, such as a
+vendor's own cluster or attribute, is left out and returned.
+
 ### The clusters of `matter/device/cluster`
 
 On/Off, Identify, Groups and Scenes Management are built on dynamic
@@ -156,7 +182,8 @@ their attributes, FeatureMap and ClusterRevision are the catalog's, and the
 commands and writes are checked against it before the cluster's own code
 runs. `Register` returns an error. A cluster server of an application's own
 can do the same: `device.NewCluster` builds a `Cluster` on any
-`device.ClusterHost`, as `*Endpoint` is. On/Off keeps StartUpOnOff and
+`device.ClusterHost`, as `*Endpoint` is. Scenes Management has CopyScene,
+which the light device types require. On/Off keeps StartUpOnOff and
 OnOff across restarts, and starts as StartUpOnOff says (Off, On, Toggle,
 or as it was for null). The SDK 1.6.1 marks Scenes Management provisional;
 the cluster serves it as before.
