@@ -79,7 +79,17 @@ type ClusterOption func(*clusterOptions)
 
 type clusterOptions struct {
 	features    []string
+	featureMap  uint32
 	provisional bool
+}
+
+// WithFeatureMap gives the features of a cluster as its FeatureMap
+// reports them, such as a real device's: each bit set names a feature the
+// cluster defines.
+func WithFeatureMap(featureMap uint32) ClusterOption {
+	return func(o *clusterOptions) {
+		o.featureMap |= featureMap
+	}
 }
 
 // WithFeatures gives the features of a cluster, by name or by code, such
@@ -278,6 +288,16 @@ func newCluster(host ClusterHost, catalog *datamodel.Catalog, def datamodel.Clus
 	if err != nil {
 		return nil, err
 	}
+	if o.featureMap != 0 {
+		known, err := definedFeatures(def)
+		if err != nil {
+			return nil, err
+		}
+		if unknown := o.featureMap &^ known; unknown != 0 {
+			return nil, fmt.Errorf("%w: %s has no feature of FeatureMap bits 0x%X", ErrUnknownFeature, def.Name, unknown)
+		}
+		featureMap |= o.featureMap
+	}
 	c := &Cluster{
 		ep:          host,
 		def:         def,
@@ -318,7 +338,7 @@ func featureMapOf(def datamodel.Cluster, names []string, provisional bool) (uint
 	for _, name := range names {
 		found := false
 		for _, f := range features {
-			if !strings.EqualFold(f.Name, name) && !strings.EqualFold(f.Code, name) {
+			if !sameName(f.Name, name) && !strings.EqualFold(f.Code, name) {
 				continue
 			}
 			if f.Definition.Property("apiMaturity") == provisionalMaturity && !provisional {
@@ -332,6 +352,32 @@ func featureMapOf(def datamodel.Cluster, names []string, provisional bool) (uint
 		}
 	}
 	return fm, nil
+}
+
+// matterConditions are the conformance conditions of a Matter device: the
+// Matter condition holds (Matter Core 7.3.2).
+func matterConditions() map[string]bool {
+	return map[string]bool{"Matter": true}
+}
+
+// definedFeatures returns the FeatureMap bits a cluster defines.
+func definedFeatures(def datamodel.Cluster) (uint32, error) {
+	features, err := conformance.Features(def)
+	if err != nil {
+		return 0, err
+	}
+	var fm uint32
+	for _, f := range features {
+		fm |= 1 << f.Bit
+	}
+	return fm, nil
+}
+
+// sameName reports whether two names are the same in any case, with or
+// without spaces: "HueAndSaturation" names the feature "Hue And
+// Saturation".
+func sameName(a, b string) bool {
+	return strings.EqualFold(strings.ReplaceAll(a, " ", ""), strings.ReplaceAll(b, " ", ""))
 }
 
 // ID returns the cluster's ID.
@@ -380,7 +426,7 @@ func (c *Cluster) allowedContext() (conformance.Context, error) {
 	for _, e := range evs {
 		events[e.ID] = true
 	}
-	in := conformance.Instance{FeatureMap: c.featureMap, Attributes: all, Commands: commands, Events: events, Values: nil, Conditions: map[string]bool{"Matter": true}}
+	in := conformance.Instance{FeatureMap: c.featureMap, Attributes: all, Commands: commands, Events: events, Values: nil, Conditions: matterConditions()}
 	return in.Context(c.def)
 }
 
@@ -731,7 +777,7 @@ func (c *Cluster) Problems() ([]conformance.Problem, error) {
 		Commands:   map[uint32]bool{},
 		Events:     map[uint32]bool{},
 		Values:     map[string]int64{},
-		Conditions: map[string]bool{"Matter": true},
+		Conditions: matterConditions(),
 	}
 	c.mu.Lock()
 	for id, v := range c.values {

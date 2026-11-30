@@ -40,6 +40,7 @@ const (
 	StoreSceneCommandID         im.CommandID = 0x04
 	RecallSceneCommandID        im.CommandID = 0x05
 	GetSceneMembershipCommandID im.CommandID = 0x06
+	CopySceneCommandID          im.CommandID = 0x40
 
 	// ScenesFeatureSceneNames is the SceneNames feature (SN): scenes
 	// keep the names AddScene gives them.
@@ -214,6 +215,7 @@ func (c *Scenes) Register(ep FabricEndpoint) error {
 		dc.HandleCommand("StoreScene", raw(c.storeScene), lax),
 		dc.HandleCommand("RecallScene", raw(c.recallScene), lax),
 		dc.HandleCommand("GetSceneMembership", raw(c.getSceneMembership), lax),
+		dc.HandleCommand("CopyScene", raw(c.copyScene), lax),
 	)
 }
 
@@ -838,4 +840,79 @@ func skipContainer(dec tlv.Decoder) error {
 		}
 	}
 	return dec.Error()
+}
+
+// copySceneAll is the CopyAllScenes bit of CopyScene's Mode.
+const copySceneAll = 0x01
+
+// copyScene handles CopyScene (1.4.9.13): it copies a scene of the
+// accessing fabric to another group and scene, or, with CopyAllScenes,
+// every scene of a group to another group, keeping their scene IDs. The
+// scene copied to becomes no current scene.
+func (c *Scenes) copyScene(req *im.CommandRequest) im.CommandResult {
+	fields := make([]uint64, 5)
+	for i := range fields {
+		v, ok := unsignedField(req, uint8(i)) //nolint:gosec // 0 to 4
+		if !ok {
+			return im.CommandStatus(im.StatusInvalidCommand)
+		}
+		fields[i] = v
+	}
+	mode := fields[0]
+	//nolint:gosec // the bounds are checked below
+	from := sceneKey{fabric: c.endpoint.AccessingFabric(req.Session), group: uint16(fields[1]), scene: uint8(fields[2])}
+	//nolint:gosec // the bounds are checked below
+	to := sceneKey{fabric: from.fabric, group: uint16(fields[3]), scene: uint8(fields[4])}
+	respond := func(status im.Status) im.CommandResult {
+		return sceneResponse(CopySceneCommandID, status, from, true, nil)
+	}
+	switch {
+	case 0xFFFF < fields[1] || 0xFFFF < fields[3] || 0xFF < fields[2] || 0xFF < fields[4]:
+		return im.CommandStatus(im.StatusInvalidCommand)
+	case mode&^copySceneAll != 0 || maxSceneID < fields[2] || maxSceneID < fields[4]:
+		return respond(im.StatusConstraintError)
+	case from.fabric == 0:
+		return respond(im.StatusUnsupportedAccess)
+	case from.group != 0 && !c.inGroup(from.fabric, from.group), to.group != 0 && !c.inGroup(to.fabric, to.group):
+		return respond(im.StatusInvalidCommand)
+	}
+
+	c.mutex.Lock()
+	copies := map[sceneKey]sceneEntry{}
+	if mode&copySceneAll != 0 {
+		for k, e := range c.table {
+			if k.fabric == from.fabric && k.group == from.group {
+				copies[sceneKey{fabric: to.fabric, group: to.group, scene: k.scene}] = e
+			}
+		}
+	} else {
+		e, ok := c.table[from]
+		if !ok {
+			c.mutex.Unlock()
+			return respond(im.StatusNotFound)
+		}
+		copies[to] = e
+	}
+	added := 0
+	for k := range copies {
+		if _, exists := c.table[k]; !exists {
+			added++
+		}
+	}
+	if c.remainingCapacityLocked(from.fabric) < added {
+		c.mutex.Unlock()
+		return respond(im.StatusResourceExhausted)
+	}
+	cur, hasCurrent := c.current[from.fabric]
+	for k, e := range copies {
+		c.table[k] = e
+		if hasCurrent && cur.group == k.group && cur.scene == k.scene {
+			cur.valid = false
+			c.current[from.fabric] = cur
+		}
+	}
+	c.mutex.Unlock()
+	c.save(from.fabric)
+	c.endpoint.NotifyAttributeChanged(ScenesManagementClusterID, FabricSceneInfoAttributeID)
+	return respond(im.StatusSuccess)
 }

@@ -217,3 +217,59 @@ func TestScenes(t *testing.T) {
 		t.Fatalf("SceneCount = %d after the fabric was removed", n)
 	}
 }
+
+// TestCopyScene checks CopyScene (1.4.9.13): one scene, and with
+// CopyAllScenes every scene of a group, copied with its name, transition
+// and values; the errors answered in CopySceneResponse.
+func TestCopyScene(t *testing.T) {
+	ep := newFakeEndpoint()
+	light := NewOnOff()
+	if err := light.Register(ep); err != nil {
+		t.Fatal(err)
+	}
+	scenes := NewScenes()
+	scenes.AddSceneHandler(OnOffClusterID, light)
+	if err := scenes.Register(ep); err != nil {
+		t.Fatal(err)
+	}
+	for scene, name := range map[uint8]string{1: "Evening", 3: "Night"} {
+		if s := responseStatus(t, ep.invokeWith(t, ScenesManagementClusterID, AddSceneCommandID, putAddScene(0, scene, name, 1))); s != im.StatusSuccess {
+			t.Fatalf("AddScene %d: status %#x", scene, uint8(s))
+		}
+	}
+	copyScene := func(mode, groupFrom, sceneFrom, groupTo, sceneTo uint64) map[uint8]tlv.Element {
+		t.Helper()
+		return responseFields(t, ep.invoke(t, ScenesManagementClusterID, CopySceneCommandID, map[uint8]uint64{0: mode, 1: groupFrom, 2: sceneFrom, 3: groupTo, 4: sceneTo}))
+	}
+	view := func(scene uint64) map[uint8]tlv.Element {
+		t.Helper()
+		return responseFields(t, ep.invoke(t, ScenesManagementClusterID, ViewSceneCommandID, map[uint8]uint64{0: 0, 1: scene}))
+	}
+	if got := copyScene(0, 0, 1, 0, 2); unsignedOf(got[0]) != uint64(im.StatusSuccess) || unsignedOf(got[1]) != 0 || unsignedOf(got[2]) != 1 {
+		t.Fatalf("CopyScene 1 to 2 = %v", got)
+	}
+	if v := view(2); unsignedOf(v[0]) != uint64(im.StatusSuccess) || unsignedOf(v[3]) != 1000 {
+		t.Fatalf("ViewScene 2 = %v", v)
+	} else if name, _ := v[4].UTF8(); name != "Evening" {
+		t.Fatalf("the copied scene is named %q", name)
+	}
+	for _, tc := range []struct {
+		what                                       string
+		mode, groupFrom, sceneFrom, groupTo, scene uint64
+		want                                       im.Status
+	}{
+		{"a scene not there", 0, 0, 9, 0, 4, im.StatusNotFound},
+		{"to a group the endpoint is not in", 0, 0, 1, 5, 1, im.StatusInvalidCommand},
+		{"from a group the endpoint is not in", 0, 5, 1, 0, 1, im.StatusInvalidCommand},
+		{"to scene 255", 0, 0, 1, 0, 255, im.StatusConstraintError},
+		{"an unknown mode bit", 2, 0, 1, 0, 4, im.StatusConstraintError},
+		{"every scene of group 0 onto itself", copySceneAll, 0, 0, 0, 0, im.StatusSuccess},
+	} {
+		if got := copyScene(tc.mode, tc.groupFrom, tc.sceneFrom, tc.groupTo, tc.scene); unsignedOf(got[0]) != uint64(tc.want) {
+			t.Errorf("CopyScene %s: status %#x, want %#x", tc.what, unsignedOf(got[0]), uint8(tc.want))
+		}
+	}
+	if count := unsignedOf(sceneInfo(t, ep)[0]); count != 3 {
+		t.Fatalf("SceneCount = %d, want 3", count)
+	}
+}

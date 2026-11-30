@@ -224,6 +224,18 @@ func TestChipToolRecallsScene(t *testing.T) {
 	if err != nil || !strings.Contains(out, "SceneCount: 1") {
 		t.Fatalf("chip-tool scenesmanagement read fabric-scene-info: %v", err)
 	}
+	// CopyScene, which the On/Off Light device type requires: scene 1 to
+	// scene 2 of group 0 (mode 0).
+	if out, err := chipTool.run(t, "scenesmanagement", "copy-scene", "0", "0", "1", "0", "2", node, ep); err != nil || !strings.Contains(out, "status: 0") {
+		t.Fatalf("chip-tool scenesmanagement copy-scene: %v", err)
+	}
+	light.Set(false)
+	if _, err := chipTool.run(t, "scenesmanagement", "recall-scene", "0", "2", node, ep); err != nil {
+		t.Fatalf("chip-tool scenesmanagement recall-scene of the copy: %v", err)
+	}
+	if !light.On() {
+		t.Fatal("recalling the copied scene did not turn the light back on")
+	}
 }
 
 // TestChipToolRecallsSceneAfterRestart has chip-tool store a scene, then
