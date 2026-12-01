@@ -147,8 +147,20 @@ func TestColorControlTemperature(t *testing.T) {
 		t.Fatal("the color temperature moves after StopMoveStep")
 	}
 
-	// Off, a command does nothing unless ExecuteIfOff.
+	// A step of 0 is INVALID_COMMAND, even while the light is off.
 	l.onOff.Set(false)
+	for _, step := range []struct {
+		cmd    im.CommandID
+		fields map[uint8]int
+	}{
+		{StepColorTemperatureCommandID, map[uint8]int{0: colorMoveUp, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0}},
+	} {
+		if s := l.invokeColor(t, step.cmd, step.fields); s != im.StatusInvalidCommand {
+			t.Fatalf("command 0x%02X with a step of 0: status %#x, want INVALID_COMMAND", step.cmd, uint8(s))
+		}
+	}
+
+	// Off, a command does nothing unless ExecuteIfOff.
 	l.invokeColor(t, MoveToColorTemperatureCommandID, map[uint8]int{0: 300, 1: 0, 2: 0, 3: 0})
 	if l.color.Color().Mireds != stopped {
 		t.Fatal("MoveToColorTemperature changed a light which is off")
@@ -182,6 +194,17 @@ func TestColorControlXYAndHue(t *testing.T) {
 	// MoveColor goes until an axis reaches its limit: x at 0.
 	l.invokeColor(t, MoveColorCommandID, map[uint8]int{0: -30000, 1: 1000, 2: 0, 3: 0})
 	l.waitFor(t, "MoveColor to x 0", func(c Color) bool { return c.X == 0 && c.Y > 20500 })
+
+	for cmd, fields := range map[im.CommandID]map[uint8]int{
+		StepColorCommandID:      {0: 0, 1: 0, 2: 0, 3: 0, 4: 0},
+		StepHueCommandID:        {0: colorMoveDown, 1: 0, 2: 0, 3: 0, 4: 0},
+		StepSaturationCommandID: {0: colorMoveDown, 1: 0, 2: 0, 3: 0, 4: 0},
+		MoveSaturationCommandID: {0: colorMoveUp, 1: 0, 2: 0, 3: 0},
+	} {
+		if s := l.invokeColor(t, cmd, fields); s != im.StatusInvalidCommand {
+			t.Fatalf("command 0x%02X with a step or rate of 0: status %#x, want INVALID_COMMAND", cmd, uint8(s))
+		}
+	}
 
 	// The hue goes around: up from 250 to 5 is 10 steps.
 	l.invokeColor(t, MoveToHueAndSaturationCommandID, map[uint8]int{0: 250, 1: 100, 2: 0, 3: 0, 4: 0})

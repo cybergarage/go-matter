@@ -383,6 +383,19 @@ func (c *ColorControl) handleCommands(dc *device.Cluster) error {
 		feature uint32
 		handler func(*device.CommandRequest) im.CommandResult
 	}
+	// The fields are checked before the light being off is: a command
+	// which could not run is INVALID_COMMAND either way (3.2.8).
+	valid := map[string]func(*device.CommandRequest) bool{
+		"MoveHue":              validMove("Rate"),
+		"MoveSaturation":       validMove("Rate"),
+		"MoveColorTemperature": validMove("Rate"),
+		"StepHue":              validStep,
+		"StepSaturation":       validStep,
+		"StepColorTemperature": validStep,
+		"StepColor": func(req *device.CommandRequest) bool {
+			return intField(req, "StepX") != 0 || intField(req, "StepY") != 0
+		},
+	}
 	commands := []command{
 		{"MoveToColorTemperature", ColorControlFeatureColorTemperature, c.moveToColorTemperature},
 		{"MoveColorTemperature", ColorControlFeatureColorTemperature, c.moveColorTemperature},
@@ -404,8 +417,11 @@ func (c *ColorControl) handleCommands(dc *device.Cluster) error {
 		if !c.has(cmd.feature) {
 			continue
 		}
-		handler := cmd.handler
+		handler, check := cmd.handler, valid[cmd.name]
 		errs = append(errs, dc.HandleCommand(cmd.name, func(req *device.CommandRequest) im.CommandResult {
+			if check != nil && !check(req) {
+				return im.CommandStatus(im.StatusInvalidCommand)
+			}
 			if !c.executes(req) {
 				return im.CommandStatus(im.StatusSuccess)
 			}
@@ -413,6 +429,25 @@ func (c *ColorControl) handleCommands(dc *device.Cluster) error {
 		}))
 	}
 	return errors.Join(errs...)
+}
+
+// validMove checks a move: stop, or up or down at a rate other than 0.
+func validMove(rate string) func(*device.CommandRequest) bool {
+	return func(req *device.CommandRequest) bool {
+		switch intField(req, "MoveMode") {
+		case colorMoveStop:
+			return true
+		case colorMoveUp, colorMoveDown:
+			return intField(req, rate) != 0
+		}
+		return false
+	}
+}
+
+// validStep checks a step: up or down by a size other than 0.
+func validStep(req *device.CommandRequest) bool {
+	mode := intField(req, "StepMode")
+	return (mode == colorMoveUp || mode == colorMoveDown) && intField(req, "StepSize") != 0
 }
 
 // executes tells whether a command runs: always while the light is on,
