@@ -82,7 +82,12 @@ jobs:
 
     - name: Set up chip-tool
       run: |
-        sudo snap install chip-tool
+        # The snap store sometimes fails or stalls; try again.
+        for attempt in 1 2 3; do
+          timeout 10m sudo snap install chip-tool && break
+          [ "$attempt" = 3 ] && exit 1
+          sleep 30
+        done
         sudo snap connect chip-tool:avahi-observe || true
         snap info chip-tool | grep -E '^(name|installed)'
 
