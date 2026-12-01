@@ -89,12 +89,19 @@ jobs:
     # The YAML runner of the Matter SDK, of chip-tool's version, runs the
     # certification tests against the device through chip-tool's
     # interactive server (mattertest/chiptool_yaml_test.go).
+    # The runner of the SDK 1.5 needs asyncio.get_event_loop, which
+    # Python 3.14 removed outside a running loop.
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
     - name: Set up the YAML test runner
       run: |
         sdk="$RUNNER_TEMP/connectedhomeip"
         git clone -q --depth 1 --filter=blob:none --sparse --branch v1.5.1.0 https://github.com/project-chip/connectedhomeip "$sdk"
         git -C "$sdk" sparse-checkout set scripts/py_matter_idl scripts/py_matter_yamltests scripts/tests/chipyaml scripts/tests/chiptest scripts/tests/yaml src/app/tests/suites src/app/zap-templates/zcl/data-model/chip
-        python3 -m venv "$RUNNER_TEMP/yaml-venv"
+        python -m venv "$RUNNER_TEMP/yaml-venv"
         "$RUNNER_TEMP/yaml-venv/bin/pip" install -q "$sdk/scripts/py_matter_idl" "$sdk/scripts/py_matter_yamltests" click coloredlogs diskcache websockets lark pyyaml
         echo "MATTER_YAML_RUNNER=$sdk/scripts/tests/chipyaml/chiptool.py" >> "$GITHUB_ENV"
         echo "MATTER_YAML_PYTHON=$RUNNER_TEMP/yaml-venv/bin/python3" >> "$GITHUB_ENV"
