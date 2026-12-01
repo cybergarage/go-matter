@@ -17,6 +17,8 @@ package im
 import (
 	"sync"
 	"testing"
+
+	"github.com/cybergarage/go-matter/matter/encoding/message"
 )
 
 // TestSubscriptionLimits fills the subscriptions up to their limit and
@@ -26,10 +28,13 @@ func TestSubscriptionLimits(t *testing.T) {
 	srv.SetSubscriptionLimits(2, 5)
 	add := func(fabric uint8) (*subscription, bool) {
 		sub := &subscription{id: newSubscriptionID(), fabric: fabric, done: make(chan struct{}), once: sync.Once{}}
-		if !srv.admit(sub) {
+		key := pendingKey{sess: nil, exchange: message.ExchangeID(sub.id)}
+		if !srv.admit(sub, key) {
 			return sub, false
 		}
+		// Pending, it counts; then active.
 		srv.subs.mutex.Lock()
+		delete(srv.subs.pending, key)
 		srv.subs.active[sub.id] = sub
 		srv.subs.mutex.Unlock()
 		return sub, true
@@ -58,6 +63,20 @@ func TestSubscriptionLimits(t *testing.T) {
 	}
 	if active, _ := srv.subs.count(); active != 5 {
 		t.Fatalf("%d active subscriptions, want 5", active)
+	}
+	// A pending subscription counts, and is ended as an active one is:
+	// fabric 2, at its 2, ends its oldest twice.
+	pending := &subscription{id: newSubscriptionID(), fabric: 2, done: make(chan struct{}), once: sync.Once{}}
+	if !srv.admit(pending, pendingKey{sess: nil, exchange: 1}) {
+		t.Fatal("a subscription of fabric 2 was refused")
+	}
+	if active, n := srv.subs.count(); active != 4 || n != 1 {
+		t.Fatalf("%d active and %d pending subscriptions, want 4 and 1", active, n)
+	}
+	add(2)
+	add(2)
+	if active, n := srv.subs.count(); !ended(pending) || active != 5 || n != 0 {
+		t.Fatalf("the pending one ended %v; %d active and %d pending, want 5 and 0", ended(pending), active, n)
 	}
 
 	// With every fabric at its minimum and none over it, a new fabric is

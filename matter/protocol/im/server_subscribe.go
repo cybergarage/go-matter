@@ -182,10 +182,19 @@ func (s *Server) SetSubscriptionLimits(perFabric, total int) {
 }
 
 // admit makes room for a new subscription within the limits, ending
-// another if needed, and tells whether there is room.
-func (s *Server) admit(sub *subscription) bool {
+// another if needed, and when there is room holds it as pending at key,
+// so that it counts from then on.
+func (s *Server) admit(sub *subscription, key pendingKey) bool {
 	s.subs.mutex.Lock()
 	defer s.subs.mutex.Unlock()
+	if !s.makeRoomLocked(sub) {
+		return false
+	}
+	s.subs.pending[key] = sub
+	return true
+}
+
+func (s *Server) makeRoomLocked(sub *subscription) bool {
 	s.subs.serial++
 	sub.serial = s.subs.serial
 	if s.subs.total <= 0 {
@@ -289,24 +298,30 @@ func (s *Server) serveSubscribe(sess SecureSession, exchange message.ExchangeID,
 		done:           make(chan struct{}),
 		once:           sync.Once{},
 	}
-	if !s.admit(sub) {
+	key := pendingKey{sess: sess, exchange: exchange}
+	if !s.admit(sub, key) {
 		log.Infof("im: a subscription on fabric %d is refused: the subscriptions are at their limit", sub.fabric)
 		return sendStatusResponse(sess, exchange, StatusResourceExhausted)
 	}
 	events, nextEvent, err := s.eventReports(sess, req.eventPaths, req.eventMin, true)
-	if err != nil {
-		return err
+	if err == nil {
+		sub.nextEvent = nextEvent
+		var chunks [][]byte
+		chunks, err = encodeReportData(s.readReports(sess, req.paths, req.fabricFiltered, nil), events, &sub.id, false)
+		if err == nil {
+			s.subs.mutex.Lock()
+			sub.priming = chunks[1:]
+			s.subs.mutex.Unlock()
+			return sendIMResponse(sess, exchange, message.ReportDataMessage, chunks[0])
+		}
 	}
-	sub.nextEvent = nextEvent
-	chunks, err := encodeReportData(s.readReports(sess, req.paths, req.fabricFiltered, nil), events, &sub.id, false)
-	if err != nil {
-		return err
-	}
-	sub.priming = chunks[1:]
+	// The slot the subscription held is free again.
 	s.subs.mutex.Lock()
-	s.subs.pending[pendingKey{sess: sess, exchange: exchange}] = sub
+	if s.subs.pending[key] == sub {
+		delete(s.subs.pending, key)
+	}
 	s.subs.mutex.Unlock()
-	return sendIMResponse(sess, exchange, message.ReportDataMessage, chunks[0])
+	return err
 }
 
 // serveStatusResponse answers a StatusResponse acknowledging a chunk of a
@@ -357,7 +372,11 @@ func (s *Server) serveStatusResponse(sess SecureSession, exchange message.Exchan
 		s.subs.mutex.Unlock()
 		return sendIMResponse(sess, exchange, message.ReportDataMessage, next)
 	}
+	// The subscription is active before the peer learns it is: a change
+	// right after the SubscribeResponse is reported, not lost. It stays
+	// counted for the limits throughout.
 	delete(s.subs.pending, key)
+	s.subs.active[sub.id] = sub
 	s.subs.mutex.Unlock()
 	enc := tlv.NewEncoder()
 	enc.BeginStructure(tlv.NewAnonymousTag())
@@ -365,13 +384,9 @@ func (s *Server) serveStatusResponse(sess SecureSession, exchange message.Exchan
 	enc.PutUnsigned2(tlv.NewContextTag(2), uint16(min(sub.maxInterval/time.Second, 0xFFFF))) // nolint: gosec // bounded above
 	enc.PutUnsigned1(tlv.NewContextTag(interactionModelRevisionTag), interactionModelRevision)
 	if err := enc.EndContainer(); err != nil {
+		s.endSubscription(sub.id)
 		return err
 	}
-	// The subscription is active before the peer learns it is: a change
-	// right after the SubscribeResponse is reported, not lost.
-	s.subs.mutex.Lock()
-	s.subs.active[sub.id] = sub
-	s.subs.mutex.Unlock()
 	if err := sendIMResponse(sess, exchange, message.SubscribeResponseMessage, enc.Bytes()); err != nil {
 		s.endSubscription(sub.id)
 		return err
