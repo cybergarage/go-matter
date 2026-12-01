@@ -104,7 +104,7 @@ test: lint
 # chip-tool on the PATH; set GO_MATTER_TEST_REQUIRE=chip-tool to fail
 # instead of skipping when it is missing.
 test-chip-tool: certs
-	go test -v -count=1 -timeout 10m -run 'TestChipTool' ${TEST_PKG}
+	go test -v -count=1 -timeout 45m -run 'TestChipTool' ${TEST_PKG}
 
 cover: test
 	open ${PKG_COVER}.html || xdg-open ${PKG_COVER}.html || gnome-open ${PKG_COVER}.html

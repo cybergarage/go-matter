@@ -547,3 +547,43 @@ func TestOnOffStartUp(t *testing.T) {
 		}
 	}
 }
+
+// TestOnOffTimedOff follows OnTime and OffWaitTime through a timed on, an
+// Off which leaves the light waiting, and an OnWithTimedOff while waiting.
+func TestOnOffTimedOff(t *testing.T) {
+	c := NewOnOff()
+	ep := newFakeEndpoint()
+	if err := c.Register(ep); err != nil {
+		t.Fatal(err)
+	}
+	times := func() (uint64, uint64) {
+		return unsignedOf(ep.read(t, OnOffClusterID, OnTimeAttributeID)), unsignedOf(ep.read(t, OnOffClusterID, OffWaitTimeAttributeID))
+	}
+	// On for 0.3 s: off after it, with OffWaitTime 0.
+	ep.invoke(t, OnOffClusterID, OnWithTimedOffCommandID, map[uint8]uint64{0: 0, 1: 3, 2: 50})
+	if onTime, offWait := times(); !c.On() || onTime == 0 || offWait != 50 {
+		t.Fatalf("OnWithTimedOff: on %v, OnTime %d, OffWaitTime %d", c.On(), onTime, offWait)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for c.On() && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if onTime, offWait := times(); c.On() || onTime != 0 || offWait != 0 {
+		t.Fatalf("after OnTime: on %v, OnTime %d, OffWaitTime %d", c.On(), onTime, offWait)
+	}
+	// Off during a timed on leaves OffWaitTime counting down; an
+	// OnWithTimedOff then only shortens it.
+	ep.invoke(t, OnOffClusterID, OnWithTimedOffCommandID, map[uint8]uint64{0: 0, 1: 100, 2: 30})
+	ep.invoke(t, OnOffClusterID, OffCommandID, nil)
+	if onTime, offWait := times(); c.On() || onTime != 0 || offWait == 0 || 30 < offWait {
+		t.Fatalf("Off: on %v, OnTime %d, OffWaitTime %d", c.On(), onTime, offWait)
+	}
+	ep.invoke(t, OnOffClusterID, OnWithTimedOffCommandID, map[uint8]uint64{0: 0, 1: 100, 2: 3})
+	if onTime, offWait := times(); c.On() || onTime != 0 || 3 < offWait {
+		t.Fatalf("OnWithTimedOff while waiting: on %v, OnTime %d, OffWaitTime %d", c.On(), onTime, offWait)
+	}
+	time.Sleep(600 * time.Millisecond)
+	if _, offWait := times(); offWait != 0 {
+		t.Fatalf("OffWaitTime %d after the wait", offWait)
+	}
+}

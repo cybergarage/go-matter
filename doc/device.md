@@ -35,7 +35,15 @@ Not implemented yet:
 
 `mattertest` runs chip-tool against a device: commissioning, ACL writes,
 a commissioning window, On/Off commands, subscriptions, scenes and groups,
-when chip-tool is installed (see [chip-tool](chip-tool.md) to build it). A
+when chip-tool is installed (see [chip-tool](chip-tool.md) to build it).
+With the Matter SDK's YAML runner (`MATTER_YAML_RUNNER`, chiptool.py of an
+SDK checkout of chip-tool's version), it also runs 30 certification tests
+of the SDK against an Extended Color Light (On/Off, Level Control, Color
+Control, Identify, Groups, Scenes Management), with the PICS of
+`mattertest/testdata/light-pics-values`, each on a new device; CI does.
+Left out are the tests whose steps are all manual, one which reboots the
+device, and three which read MinLevel, which the SDK 1.6.1's data model
+does not allow with Lighting. A
 device has not been added to Google Home or Amazon Alexa yet.
 
 **Uncertified.** A device built with this package attests with the test

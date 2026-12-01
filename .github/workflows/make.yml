@@ -82,14 +82,39 @@ jobs:
 
     - name: Set up chip-tool
       run: |
-        sudo snap install chip-tool
+        # The snap store sometimes fails or stalls; try again.
+        for attempt in 1 2 3; do
+          timeout 10m sudo snap install chip-tool && break
+          [ "$attempt" = 3 ] && exit 1
+          sleep 30
+        done
         sudo snap connect chip-tool:avahi-observe || true
         snap info chip-tool | grep -E '^(name|installed)'
+
+    # The YAML runner of the Matter SDK, of chip-tool's version, runs the
+    # certification tests against the device through chip-tool's
+    # interactive server (mattertest/chiptool_yaml_test.go).
+    # The runner of the SDK 1.5 needs asyncio.get_event_loop, which
+    # Python 3.14 removed outside a running loop.
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Set up the YAML test runner
+      run: |
+        sdk="$RUNNER_TEMP/connectedhomeip"
+        git clone -q --depth 1 --filter=blob:none --sparse --branch v1.5.1.0 https://github.com/project-chip/connectedhomeip "$sdk"
+        git -C "$sdk" sparse-checkout set scripts/py_matter_idl scripts/py_matter_yamltests scripts/tests/chipyaml scripts/tests/chiptest scripts/tests/yaml src/app/tests/suites src/app/zap-templates/zcl/data-model/chip
+        python -m venv "$RUNNER_TEMP/yaml-venv"
+        "$RUNNER_TEMP/yaml-venv/bin/pip" install -q "$sdk/scripts/py_matter_idl" "$sdk/scripts/py_matter_yamltests" click coloredlogs diskcache websockets lark pyyaml
+        echo "MATTER_YAML_RUNNER=$sdk/scripts/tests/chipyaml/chiptool.py" >> "$GITHUB_ENV"
+        echo "MATTER_YAML_PYTHON=$RUNNER_TEMP/yaml-venv/bin/python3" >> "$GITHUB_ENV"
 
     - name: Test with chip-tool
       env:
         # Fail, rather than skip, if chip-tool is not usable.
-        GO_MATTER_TEST_REQUIRE: chip-tool
+        GO_MATTER_TEST_REQUIRE: chip-tool,yaml-runner
       run: |
         set -o pipefail
         make test-chip-tool 2>&1 | tee chip-tool-test.log
