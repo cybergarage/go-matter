@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+//go:build unix
+
 package mattertest
 
 // The certification tests of the Matter SDK are YAML files which its
@@ -28,6 +30,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -35,10 +38,11 @@ import (
 )
 
 const (
-	toolYAMLRunner  = "yaml-runner"
-	yamlRunnerEnv   = "MATTER_YAML_RUNNER"
-	yamlPythonEnv   = "MATTER_YAML_PYTHON"
-	yamlTestTimeout = 5 * time.Minute
+	toolYAMLRunner = "yaml-runner"
+	yamlRunnerEnv  = "MATTER_YAML_RUNNER"
+	yamlPythonEnv  = "MATTER_YAML_PYTHON"
+	// yamlTestTimeout bounds a test; Test_TC_OO_2_3 alone waits 308 s.
+	yamlTestTimeout = 10 * time.Minute
 	yamlLightPICS   = "testdata/light-pics-values"
 )
 
@@ -121,6 +125,12 @@ func (r *yamlRunner) run(t *testing.T, chipTool *chipTool, test, pics string, no
 	}
 	t.Logf("$ %s %s", r.python, strings.Join(args, " "))
 	cmd := exec.CommandContext(ctx, r.python, args...)
+	// The runner starts chip-tool's interactive server, on port 9002,
+	// which must not outlive the test: the next one could not start its
+	// own. Both are in a process group of their own, killed at the end.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 10 * time.Second
 	// The runner finds the SDK's files from its own checkout.
 	cmd.Dir = filepath.Join(filepath.Dir(r.script), "..", "..", "..")
 	out, err := cmd.StdoutPipe()
@@ -136,7 +146,9 @@ func (r *yamlRunner) run(t *testing.T, chipTool *chipTool, test, pics string, no
 	for scanner.Scan() {
 		t.Log(stripANSI(scanner.Text()))
 	}
-	return cmd.Wait() == nil
+	err = cmd.Wait()
+	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	return err == nil
 }
 
 // TestChipToolCertification runs the certification tests of the Matter SDK
