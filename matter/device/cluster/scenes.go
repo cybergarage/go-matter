@@ -798,7 +798,9 @@ func (c *Scenes) getSceneMembership(req *im.CommandRequest) im.CommandResult {
 	enc := tlv.NewEncoder()
 	enc.BeginStructure(tlv.NewContextTag(1))
 	enc.PutUnsigned1(tlv.NewContextTag(0), uint8(status))
-	if status == im.StatusUnsupportedAccess {
+	// Capacity is null when the group is not the endpoint's or not the
+	// fabric's (1.4.9.12).
+	if status != im.StatusSuccess {
 		enc.PutNull(tlv.NewContextTag(1))
 	} else {
 		enc.PutUnsigned1(tlv.NewContextTag(1), uint8(capacity)) // nolint: gosec // at most the table size

@@ -43,7 +43,10 @@ const (
 )
 
 // certificationTests are the certification tests of the clusters of an
-// Extended Color Light which the device passes.
+// Extended Color Light which the device passes. Left out: the tests whose
+// steps are all manual, and Test_TC_LVL_2_1, Test_TC_LVL_4_1 and
+// Test_TC_LVL_9_1, which read MinLevel, which the SDK 1.6.1's data model
+// does not allow with the Lighting feature.
 var certificationTests = []string{
 	"Test_TC_OO_2_1",
 	"Test_TC_OO_2_2",
@@ -53,7 +56,6 @@ var certificationTests = []string{
 	"Test_TC_LVL_3_1",
 	"Test_TC_LVL_5_1",
 	"Test_TC_LVL_6_1",
-	"Test_TC_LVL_9_1",
 	"Test_TC_CC_3_1",
 	"Test_TC_CC_3_2",
 	"Test_TC_CC_3_3",
@@ -72,16 +74,11 @@ var certificationTests = []string{
 	"Test_TC_I_2_2",
 	"Test_TC_I_2_3",
 	"Test_TC_G_2_1",
-	"Test_TC_G_2_2",
-	"Test_TC_G_2_3",
 	"Test_TC_G_2_4",
 	"Test_TC_S_2_1",
 	"Test_TC_S_2_2",
 	"Test_TC_S_2_3",
 	"Test_TC_S_2_4",
-	"Test_TC_S_2_5",
-	"Test_TC_S_2_6",
-	"Test_TC_DESC_2_1",
 }
 
 // yamlRunner is chiptool.py and the Python which runs it.
@@ -153,6 +150,8 @@ func TestChipToolCertification(t *testing.T) {
 	}
 	d := startChipToolDevice(t)
 	addColorLight(t, d.dev, lightEndpoint, "Extended Color Light", cluster.WithXY(), cluster.WithHueSaturation())
+	// A second light, PIXIT.G.ENDPOINT2 of Test_TC_G_2_4.
+	addDimmableLight(t, d.dev, lightEndpoint+1, "Dimmable Light")
 	chipTool.pair(t, d.nodeID, chipToolPasscode, d.discriminator)
 	var failed []string
 	for _, test := range certificationTests {

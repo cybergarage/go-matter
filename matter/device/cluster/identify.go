@@ -128,19 +128,29 @@ func (c *Identify) Register(ep Endpoint) error {
 			c.start(uint16(n)) //nolint:gosec // checked against int16u
 			return im.CommandStatus(im.StatusSuccess)
 		}),
+		// EffectVariantEnum has the default variant only, which an unknown
+		// variant is taken as (1.2.6.2); the constraint check of the enum
+		// would refuse it.
 		dc.HandleCommand("TriggerEffect", func(req *device.CommandRequest) im.CommandResult {
-			effect, _ := req.Fields["EffectIdentifier"].(uint64)
-			variant, _ := req.Fields["EffectVariant"].(uint64)
+			effect, ok := req.Fields["EffectIdentifier"].(uint64)
+			if !ok || !knownEffects[effect] {
+				return im.CommandStatus(im.StatusConstraintError)
+			}
+			const variant = 0
 			c.mutex.Lock()
 			h := c.onEffect
 			c.mutex.Unlock()
 			if h != nil {
-				h(uint8(effect), uint8(variant)) //nolint:gosec // checked against their enum8
+				h(uint8(effect), variant) //nolint:gosec // one of knownEffects
 			}
 			return im.CommandStatus(im.StatusSuccess)
-		}),
+		}, device.WithoutConstraintCheck()),
 	)
 }
+
+// knownEffects are the values of EffectIdentifierEnum (1.2.5.2): Blink,
+// Breathe, Okay, ChannelChange, FinishEffect and StopEffect.
+var knownEffects = map[uint64]bool{0x00: true, 0x01: true, 0x02: true, 0x0B: true, 0xFE: true, 0xFF: true}
 
 // IdentifyTime returns the seconds left of identification.
 func (c *Identify) IdentifyTime() uint16 {

@@ -280,6 +280,11 @@ func (c *OnOff) update(next func(on bool) bool) {
 		invalidateScene()
 	}
 	c.setAttribute("OnOff", on)
+	// With Lighting, turning on makes the global scene control valid
+	// again (1.5.6.2).
+	if on {
+		c.setAttribute("GlobalSceneControl", true)
+	}
 	for _, l := range listeners {
 		l(on)
 	}

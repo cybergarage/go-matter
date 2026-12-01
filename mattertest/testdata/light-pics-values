@@ -2,6 +2,10 @@
 # for the certification tests of the Matter SDK. A PICS item not listed is
 # false.
 
+# The steps the SDK's CI runs against its sample apps, such as storing a
+# scene with AddScene's extension fields
+PICS_SDK_CI_ONLY=1
+
 # On/Off with Lighting
 OO.S=1
 OO.S.F00=1
