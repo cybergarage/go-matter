@@ -143,7 +143,8 @@ func (c *OnOff) Register(ep Endpoint) error {
 			return err
 		}
 	}
-	// OnTime and OffWaitTime count down; a write sets where from.
+	// OnTime and OffWaitTime count down once OnWithTimedOff starts the
+	// timed on; a write sets where from.
 	times := map[string]*uint16{"OnTime": &c.onTime, "OffWaitTime": &c.offWaitTime}
 	for name, field := range times {
 		if err := dc.Compute(name, func() any {
@@ -158,7 +159,6 @@ func (c *OnOff) Register(ep Endpoint) error {
 			c.mutex.Lock()
 			*field = uint16(n) //nolint:gosec // checked against int16u
 			c.mutex.Unlock()
-			c.startTimer()
 			return im.StatusSuccess
 		}); err != nil {
 			return err
@@ -264,7 +264,9 @@ func (c *OnOff) countsDownLocked() bool {
 }
 
 // startTimer counts OnTime or OffWaitTime down every tenth of a second
-// while one of them does; the light turns off when OnTime reaches 0.
+// while one of them does, from an OnWithTimedOff on, as the SDK does: an
+// Off then leaves OffWaitTime counting. The light turns off when OnTime
+// reaches 0.
 func (c *OnOff) startTimer() {
 	c.mutex.Lock()
 	if c.timerRunning || !c.countsDownLocked() {
@@ -349,7 +351,6 @@ func (c *OnOff) Set(on bool) {
 	c.mutex.Unlock()
 	c.update(func(bool) bool { return on })
 	c.reportTimes(true)
-	c.startTimer()
 }
 
 // Toggle inverts the OnOff attribute, as On or Off does.
