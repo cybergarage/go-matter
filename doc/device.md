@@ -23,12 +23,12 @@ work with Google Home and Amazon Alexa and to fix its API.
 | Interaction Model server | Read, Write (with list appends), Invoke, timed interactions, Subscribe, group messages, events; reports and writes in chunks when they do not fit one message |
 | Root node clusters | Basic Information, Descriptor, General Commissioning, Network Commissioning (Ethernet), General Diagnostics (with test event triggers), Operational Credentials, Access Control, Administrator Commissioning, Group Key Management: every cluster the Root Node device type requires |
 | Root node events | StartUp, ShutDown and Leave (Basic Information), BootReason (General Diagnostics), AccessControlEntryChanged (Access Control) |
-| Application clusters | On/Off, Level Control, Identify, Groups, Scenes Management (`matter/device/cluster`, built on dynamic clusters); every other cluster of the catalog as a dynamic cluster (`Endpoint.AddCluster`): attributes, writes, commands and events checked against its definition |
+| Application clusters | On/Off, Level Control, Color Control, Identify, Groups, Scenes Management (`matter/device/cluster`, built on dynamic clusters); every other cluster of the catalog as a dynamic cluster (`Endpoint.AddCluster`): attributes, writes, commands and events checked against its definition |
 
 Not implemented yet:
 
 - Data version filters
-- The behaviors of the dynamic clusters other than those of `matter/device/cluster` (a Color Control transition, say), which the application implements
+- The behaviors of the dynamic clusters other than those of `matter/device/cluster` (a Window Covering's movement, say), which the application implements
 - Wi-Fi or Thread in Network Commissioning
 - Checking an endpoint against the requirements of its device types
 - Commissioning over BLE (not planned)
@@ -242,6 +242,22 @@ while it moves, and at the end (its Q quality); RemainingTime when a
 transition starts and ends. The SDK 1.6.1 allows MinLevel only without
 Lighting, so the lowest level (`WithLevelRange`) is not an attribute. A
 scene stores CurrentLevel and recalls it over the scene's transition time.
+
+Color Control (`NewColorControl`) has the ColorTemperature feature, and
+XY (`WithXY`) and HueSaturation (`WithHueSaturation`) as asked: a Color
+Temperature Light and an Extended Color Light conform to their device
+types. Its commands move the color the same way, within the physical
+color temperature range (`WithColorTemperatureRange`, 153 to 500 mireds
+by default), the hue the shortest, longest, up or down way around, and set
+ColorMode and EnhancedColorMode; `WithColorHandler` is told each step's
+`Color`. MoveHue goes on until stopped, MoveColor until an axis reaches its
+limit. With `WithColorOnOff`, the Options' ExecuteIfOff applies. The color
+is kept across restarts, and StartUpColorTemperatureMireds, when set, sets
+the color temperature at start. A scene stores the color (CurrentX and
+CurrentY, EnhancedCurrentHue and CurrentSaturation, ColorTemperatureMireds
+and EnhancedColorMode) and recalls it in its mode. Not supported: the
+enhanced hue, the color loop, and coupling the color temperature to the
+level (Level Control's CoupleColorTempToLevel).
 
 ## Versions
 
