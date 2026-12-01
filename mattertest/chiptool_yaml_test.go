@@ -1,0 +1,155 @@
+// Copyright (C) 2026 The go-matter Authors. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//	http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package mattertest
+
+// The certification tests of the Matter SDK are YAML files which its
+// Python runner, chiptool.py, plays through chip-tool's interactive
+// server. MATTER_YAML_RUNNER is chiptool.py of an SDK checkout of
+// chip-tool's version, with the SDK's YAML packages installed for
+// MATTER_YAML_PYTHON (python3 by default); the CI job sets them up.
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cybergarage/go-matter/matter/device/cluster"
+)
+
+const (
+	toolYAMLRunner   = "yaml-runner"
+	yamlRunnerEnv    = "MATTER_YAML_RUNNER"
+	yamlPythonEnv    = "MATTER_YAML_PYTHON"
+	yamlTestTimeout  = 5 * time.Minute
+	yamlLightPICS    = "testdata/light-pics-values"
+)
+
+// certificationTests are the certification tests of the clusters of an
+// Extended Color Light which the device passes.
+var certificationTests = []string{
+	"Test_TC_OO_2_1",
+	"Test_TC_OO_2_2",
+	"Test_TC_LVL_2_1",
+	"Test_TC_LVL_2_2",
+	"Test_TC_LVL_3_1",
+	"Test_TC_LVL_4_1",
+	"Test_TC_LVL_5_1",
+	"Test_TC_LVL_6_1",
+	"Test_TC_CC_3_1",
+	"Test_TC_CC_3_2",
+	"Test_TC_CC_3_3",
+	"Test_TC_CC_4_1",
+	"Test_TC_CC_4_2",
+	"Test_TC_CC_4_3",
+	"Test_TC_CC_4_4",
+	"Test_TC_CC_5_1",
+	"Test_TC_CC_5_2",
+	"Test_TC_CC_5_3",
+	"Test_TC_CC_6_1",
+	"Test_TC_CC_6_2",
+	"Test_TC_CC_6_3",
+	"Test_TC_I_2_1",
+	"Test_TC_I_2_2",
+	"Test_TC_G_2_1",
+	"Test_TC_S_2_1",
+	"Test_TC_DESC_2_1",
+}
+
+// yamlRunner is chiptool.py and the Python which runs it.
+type yamlRunner struct {
+	python string
+	script string
+}
+
+// lookupYAMLRunner returns the YAML runner, skipping the test when it is
+// not set up, or failing it when GO_MATTER_TEST_REQUIRE lists it.
+func lookupYAMLRunner(t *testing.T) *yamlRunner {
+	t.Helper()
+	script := os.Getenv(yamlRunnerEnv)
+	if script == "" {
+		if isToolRequired(toolYAMLRunner) {
+			t.Fatalf("the YAML runner is required by %s: %s is not set", requireToolEnv, yamlRunnerEnv)
+		}
+		t.Skipf("%s is not set", yamlRunnerEnv)
+	}
+	python := os.Getenv(yamlPythonEnv)
+	if python == "" {
+		python = "python3"
+	}
+	return &yamlRunner{python: python, script: script}
+}
+
+// run runs a YAML test against a node chip-tool commissioned, logging its
+// output, and returns whether it passed.
+func (r *yamlRunner) run(t *testing.T, chipTool *chipTool, test, pics string, nodeID uint64, endpoint int) bool {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), yamlTestTimeout)
+	defer cancel()
+	args := []string{
+		r.script, "tests", test,
+		"--server_path", chipTool.path,
+		"--server_arguments", "interactive server --storage-directory " + chipTool.storage,
+		"--PICS", pics,
+		"--nodeId", nodeArg(nodeID),
+		"--endpoint", fmt.Sprint(endpoint),
+	}
+	t.Logf("$ %s %s", r.python, strings.Join(args, " "))
+	cmd := exec.CommandContext(ctx, r.python, args...)
+	// The runner finds the SDK's files from its own checkout.
+	cmd.Dir = filepath.Join(filepath.Dir(r.script), "..", "..", "..")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stderr = cmd.Stdout
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	scanner := bufio.NewScanner(out)
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		t.Log(stripANSI(scanner.Text()))
+	}
+	return cmd.Wait() == nil
+}
+
+// TestChipToolCertification runs the certification tests of the Matter SDK
+// against an Extended Color Light built with matter/device/cluster.
+func TestChipToolCertification(t *testing.T) {
+	chipTool := lookupChipTool(t)
+	runner := lookupYAMLRunner(t)
+	pics, err := filepath.Abs(yamlLightPICS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := startChipToolDevice(t)
+	addColorLight(t, d.dev, lightEndpoint, "Extended Color Light", cluster.WithXY(), cluster.WithHueSaturation())
+	chipTool.pair(t, d.nodeID, chipToolPasscode, d.discriminator)
+	var failed []string
+	for _, test := range certificationTests {
+		if !runner.run(t, chipTool, test, pics, d.nodeID, int(lightEndpoint)) {
+			failed = append(failed, test)
+		}
+	}
+	if len(failed) != 0 {
+		t.Errorf("%d of %d certification tests failed: %s", len(failed), len(certificationTests), strings.Join(failed, " "))
+	}
+}

@@ -1,0 +1,121 @@
+# The PICS of the Extended Color Light of mattertest/chiptool_yaml_test.go,
+# for the certification tests of the Matter SDK. A PICS item not listed is
+# false.
+
+# On/Off with Lighting
+OO.S=1
+OO.S.F00=1
+OO.S.F01=0
+OO.S.F02=0
+OO.S.A0000=1
+OO.S.A4000=1
+OO.S.A4001=1
+OO.S.A4002=1
+OO.S.A4003=1
+OO.S.C00.Rsp=1
+OO.S.C01.Rsp=1
+OO.S.C02.Rsp=1
+OO.S.C40.Rsp=1
+OO.S.C41.Rsp=1
+OO.S.C42.Rsp=1
+
+# Level Control with OnOff and Lighting; MinLevel is not allowed with
+# Lighting in the SDK 1.6.1's data model
+LVL.S=1
+LVL.S.F00=1
+LVL.S.F01=1
+LVL.S.F02=0
+LVL.S.A0000=1
+LVL.S.A0001=1
+LVL.S.A0003=1
+LVL.S.A000f=1
+LVL.S.A0010=1
+LVL.S.A0011=1
+LVL.S.A0012=1
+LVL.S.A0013=1
+LVL.S.A0014=1
+LVL.S.A4000=1
+LVL.S.C00.Rsp=1
+LVL.S.C01.Rsp=1
+LVL.S.C02.Rsp=1
+LVL.S.C03.Rsp=1
+LVL.S.C04.Rsp=1
+LVL.S.C05.Rsp=1
+LVL.S.C06.Rsp=1
+LVL.S.C07.Rsp=1
+LVL.S.M.VarRate=1
+
+# Color Control with HueSaturation, XY and ColorTemperature
+CC.S=1
+CC.S.F00=1
+CC.S.F01=0
+CC.S.F02=0
+CC.S.F03=1
+CC.S.F04=1
+CC.S.A0000=1
+CC.S.A0001=1
+CC.S.A0002=1
+CC.S.A0003=1
+CC.S.A0004=1
+CC.S.A0007=1
+CC.S.A0008=1
+CC.S.A000f=1
+CC.S.A0010=1
+CC.S.A4001=1
+CC.S.A400a=1
+CC.S.A400b=1
+CC.S.A400c=1
+CC.S.A400d=1
+CC.S.A4010=1
+CC.S.C00.Rsp=1
+CC.S.C01.Rsp=1
+CC.S.C02.Rsp=1
+CC.S.C03.Rsp=1
+CC.S.C04.Rsp=1
+CC.S.C05.Rsp=1
+CC.S.C06.Rsp=1
+CC.S.C07.Rsp=1
+CC.S.C08.Rsp=1
+CC.S.C09.Rsp=1
+CC.S.C0a.Rsp=1
+CC.S.C47.Rsp=1
+CC.S.C4b.Rsp=1
+CC.S.C4c.Rsp=1
+
+# Identify
+I.S=1
+I.S.A0000=1
+I.S.A0001=1
+I.S.C00.Rsp=1
+I.S.C40.Rsp=1
+
+# Groups with group names
+G.S=1
+G.S.F00=1
+G.S.C00.Rsp=1
+G.S.C01.Rsp=1
+G.S.C02.Rsp=1
+G.S.C03.Rsp=1
+G.S.C04.Rsp=1
+G.S.C05.Rsp=1
+
+# Scenes Management with scene names
+S.S=1
+S.S.F00=1
+S.S.A0001=1
+S.S.A0002=1
+S.S.C00.Rsp=1
+S.S.C01.Rsp=1
+S.S.C02.Rsp=1
+S.S.C03.Rsp=1
+S.S.C04.Rsp=1
+S.S.C05.Rsp=1
+S.S.C06.Rsp=1
+S.S.C40.Rsp=1
+
+# Descriptor without TagList
+DESC.S=1
+DESC.S.A0000=1
+DESC.S.A0001=1
+DESC.S.A0002=1
+DESC.S.A0003=1
