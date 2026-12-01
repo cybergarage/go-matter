@@ -624,6 +624,9 @@ func TestOnOffTimedOffEdges(t *testing.T) {
 	if c.On() {
 		t.Fatal("50 toggles at once turned the light on")
 	}
+	if on, _ := ep.read(t, OnOffClusterID, OnOffAttributeID).Bool(); on {
+		t.Fatal("50 toggles at once left the OnOff attribute on")
+	}
 }
 
 func TestIdentifyTriggerEffectVariant(t *testing.T) {

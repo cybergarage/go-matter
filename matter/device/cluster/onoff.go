@@ -75,6 +75,8 @@ type OnOff struct {
 	reported        [2]uint16
 	invalidateScene func()
 	onChange        func(on bool)
+	// publish orders the publications of OnOff.
+	publish sync.Mutex
 	// listeners are the clusters coupled to OnOff, such as Level Control.
 	listeners []func(on bool)
 }
@@ -113,6 +115,7 @@ func NewOnOff(opts ...OnOffOption) *OnOff {
 		reported:        [2]uint16{},
 		invalidateScene: nil,
 		onChange:        nil,
+		publish:         sync.Mutex{},
 		listeners:       nil,
 	}
 	for _, opt := range opts {
@@ -400,7 +403,14 @@ func (c *OnOff) update(next func(on bool) bool) {
 	if invalidateScene != nil {
 		invalidateScene()
 	}
-	c.setAttribute("OnOff", on)
+	// The attribute takes the value OnOff has now, not the one of this
+	// update: an update made meanwhile may have published its value
+	// already, and the last to publish must leave the latest. The lock is
+	// over the publication only; over the handler, it would block a
+	// handler which calls Set.
+	c.publish.Lock()
+	c.setAttribute("OnOff", c.On())
+	c.publish.Unlock()
 	// With Lighting, turning on makes the global scene control valid
 	// again (1.5.6.2).
 	if on {
