@@ -35,16 +35,17 @@ import (
 )
 
 const (
-	toolYAMLRunner   = "yaml-runner"
-	yamlRunnerEnv    = "MATTER_YAML_RUNNER"
-	yamlPythonEnv    = "MATTER_YAML_PYTHON"
-	yamlTestTimeout  = 5 * time.Minute
-	yamlLightPICS    = "testdata/light-pics-values"
+	toolYAMLRunner  = "yaml-runner"
+	yamlRunnerEnv   = "MATTER_YAML_RUNNER"
+	yamlPythonEnv   = "MATTER_YAML_PYTHON"
+	yamlTestTimeout = 5 * time.Minute
+	yamlLightPICS   = "testdata/light-pics-values"
 )
 
 // certificationTests are the certification tests of the clusters of an
 // Extended Color Light which the device passes. Left out: the tests whose
-// steps are all manual, and Test_TC_LVL_2_1, Test_TC_LVL_4_1 and
+// steps are all manual, Test_TC_S_2_2, which reboots the device, and
+// Test_TC_LVL_2_1, Test_TC_LVL_4_1 and
 // Test_TC_LVL_9_1, which read MinLevel, which the SDK 1.6.1's data model
 // does not allow with the Lighting feature.
 var certificationTests = []string{
@@ -76,7 +77,6 @@ var certificationTests = []string{
 	"Test_TC_G_2_1",
 	"Test_TC_G_2_4",
 	"Test_TC_S_2_1",
-	"Test_TC_S_2_2",
 	"Test_TC_S_2_3",
 	"Test_TC_S_2_4",
 }
@@ -140,26 +140,26 @@ func (r *yamlRunner) run(t *testing.T, chipTool *chipTool, test, pics string, no
 }
 
 // TestChipToolCertification runs the certification tests of the Matter SDK
-// against an Extended Color Light built with matter/device/cluster.
+// against an Extended Color Light built with matter/device/cluster, each
+// on a new device, as the SDK's CI runs each against a new app.
 func TestChipToolCertification(t *testing.T) {
-	chipTool := lookupChipTool(t)
+	lookupChipTool(t)
 	runner := lookupYAMLRunner(t)
 	pics, err := filepath.Abs(yamlLightPICS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := startChipToolDevice(t)
-	addColorLight(t, d.dev, lightEndpoint, "Extended Color Light", cluster.WithXY(), cluster.WithHueSaturation())
-	// A second light, PIXIT.G.ENDPOINT2 of Test_TC_G_2_4.
-	addDimmableLight(t, d.dev, lightEndpoint+1, "Dimmable Light")
-	chipTool.pair(t, d.nodeID, chipToolPasscode, d.discriminator)
-	var failed []string
 	for _, test := range certificationTests {
-		if !runner.run(t, chipTool, test, pics, d.nodeID, int(lightEndpoint)) {
-			failed = append(failed, test)
-		}
-	}
-	if len(failed) != 0 {
-		t.Errorf("%d of %d certification tests failed: %s", len(failed), len(certificationTests), strings.Join(failed, " "))
+		t.Run(test, func(t *testing.T) {
+			chipTool := lookupChipTool(t)
+			d := startChipToolDevice(t)
+			addColorLight(t, d.dev, lightEndpoint, "Extended Color Light", cluster.WithXY(), cluster.WithHueSaturation())
+			// A second light, PIXIT.G.ENDPOINT2 of Test_TC_G_2_4.
+			addDimmableLight(t, d.dev, lightEndpoint+1, "Dimmable Light")
+			chipTool.pair(t, d.nodeID, chipToolPasscode, d.discriminator)
+			if !runner.run(t, chipTool, test, pics, d.nodeID, int(lightEndpoint)) {
+				t.Errorf("%s failed", test)
+			}
+		})
 	}
 }

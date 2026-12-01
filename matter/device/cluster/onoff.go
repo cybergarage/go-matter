@@ -59,12 +59,17 @@ const (
 // catalog; StartUpOnOff and OnOff are nonvolatile, and OnOff starts as
 // StartUpOnOff says (1.5.6.6).
 type OnOff struct {
-	mutex           sync.Mutex
-	cluster         *device.Cluster
-	on              bool
-	onTime          uint16
-	delayedOff      *time.Timer
-	offGeneration   uint64
+	mutex   sync.Mutex
+	cluster *device.Cluster
+	on      bool
+	// onTime and offWaitTime count down in tenths of a second while the
+	// light is on with a timed off, and off waiting (1.5.6.3).
+	onTime        uint16
+	offWaitTime   uint16
+	timerRunning  bool
+	timesReported time.Time
+	// reported are OnTime and OffWaitTime as last reported.
+	reported        [2]uint16
 	invalidateScene func()
 	onChange        func(on bool)
 	// listeners are the clusters coupled to OnOff, such as Level Control.
@@ -98,8 +103,10 @@ func NewOnOff(opts ...OnOffOption) *OnOff {
 		cluster:         nil,
 		on:              false,
 		onTime:          0,
-		delayedOff:      nil,
-		offGeneration:   0,
+		offWaitTime:     0,
+		timerRunning:    false,
+		timesReported:   time.Time{},
+		reported:        [2]uint16{},
 		invalidateScene: nil,
 		onChange:        nil,
 		listeners:       nil,
@@ -131,19 +138,31 @@ func (c *OnOff) Register(ep Endpoint) error {
 	c.mutex.Lock()
 	c.on = on
 	c.mutex.Unlock()
-	for name, v := range map[string]any{"OnOff": on, "GlobalSceneControl": true, "OnTime": 0, "OffWaitTime": 0} {
+	for name, v := range map[string]any{"OnOff": on, "GlobalSceneControl": true} {
 		if err := dc.Set(name, v); err != nil {
 			return err
 		}
 	}
-	if err := dc.HandleWrite("OnTime", func(_ *im.AttributeWriteRequest, v any) im.Status {
-		n, _ := v.(uint64)
-		c.mutex.Lock()
-		defer c.mutex.Unlock()
-		c.onTime = uint16(n) //nolint:gosec // checked against int16u
-		return im.StatusSuccess
-	}); err != nil {
-		return err
+	// OnTime and OffWaitTime count down; a write sets where from.
+	times := map[string]*uint16{"OnTime": &c.onTime, "OffWaitTime": &c.offWaitTime}
+	for name, field := range times {
+		if err := dc.Compute(name, func() any {
+			c.mutex.Lock()
+			defer c.mutex.Unlock()
+			return *field
+		}); err != nil {
+			return err
+		}
+		if err := dc.HandleWrite(name, func(_ *im.AttributeWriteRequest, v any) im.Status {
+			n, _ := v.(uint64)
+			c.mutex.Lock()
+			*field = uint16(n) //nolint:gosec // checked against int16u
+			c.mutex.Unlock()
+			c.startTimer()
+			return im.StatusSuccess
+		}); err != nil {
+			return err
+		}
 	}
 	return c.handleCommands(dc)
 }
@@ -207,33 +226,105 @@ func (c *OnOff) setAttribute(name string, v any) {
 	}
 }
 
-// onWithTimedOff turns on for OnTime tenths of a second (1.5.7.6). The
-// countdown is not reflected in the OnTime attribute; the light turns off
-// when it ends.
+// onWithTimedOff turns on for OnTime tenths of a second, then off; off
+// waiting, it only shortens the wait (1.5.7.6).
 func (c *OnOff) onWithTimedOff(req *device.CommandRequest) im.CommandResult {
 	control, _ := req.Fields["OnOffControl"].(uint64)
 	onTime, _ := req.Fields["OnTime"].(uint64)
 	offWaitTime, _ := req.Fields["OffWaitTime"].(uint64)
-	if control&onWithTimedOffAcceptOnlyOn != 0 && !c.On() {
+	c.mutex.Lock()
+	on := c.on
+	if control&onWithTimedOffAcceptOnlyOn != 0 && !on {
+		c.mutex.Unlock()
 		return im.CommandStatus(im.StatusSuccess)
 	}
-	c.mutex.Lock()
-	c.onTime = max(c.onTime, uint16(onTime)) //nolint:gosec // checked against int16u
-	current := uint64(c.onTime)
-	d := time.Duration(c.onTime) * 100 * time.Millisecond
-	if c.delayedOff != nil {
-		c.delayedOff.Stop()
+	waiting := !on && c.offWaitTime > 0
+	if waiting {
+		c.offWaitTime = min(c.offWaitTime, uint16(offWaitTime)) //nolint:gosec // checked against int16u
+	} else {
+		c.onTime = max(c.onTime, uint16(onTime)) //nolint:gosec // checked against int16u
+		c.offWaitTime = uint16(offWaitTime)      //nolint:gosec // checked against int16u
 	}
-	c.offGeneration++
-	generation := c.offGeneration
-	c.delayedOff = time.AfterFunc(d, func() {
-		c.update(func(on bool) bool { return on && generation != c.offGeneration })
-	})
 	c.mutex.Unlock()
-	c.setAttribute("OnTime", current)
-	c.setAttribute("OffWaitTime", offWaitTime)
-	c.Set(true)
+	if !waiting {
+		c.update(func(bool) bool { return true })
+	}
+	c.reportTimes(true)
+	c.startTimer()
 	return im.CommandStatus(im.StatusSuccess)
+}
+
+// countsDown tells whether OnTime or OffWaitTime counts down: 0xFFFF
+// does not (1.5.6.3).
+func (c *OnOff) countsDownLocked() bool {
+	if c.on {
+		return 0 < c.onTime && c.onTime < 0xFFFF
+	}
+	return 0 < c.offWaitTime && c.offWaitTime < 0xFFFF
+}
+
+// startTimer counts OnTime or OffWaitTime down every tenth of a second
+// while one of them does; the light turns off when OnTime reaches 0.
+func (c *OnOff) startTimer() {
+	c.mutex.Lock()
+	if c.timerRunning || !c.countsDownLocked() {
+		c.mutex.Unlock()
+		return
+	}
+	c.timerRunning = true
+	c.mutex.Unlock()
+	go func() {
+		ticker := time.NewTicker(transitionTick)
+		defer ticker.Stop()
+		for range ticker.C {
+			c.mutex.Lock()
+			expired := false
+			switch {
+			case !c.countsDownLocked():
+			case c.on:
+				c.onTime--
+				if c.onTime == 0 {
+					c.offWaitTime = 0
+					expired = true
+				}
+			default:
+				c.offWaitTime--
+			}
+			running := c.countsDownLocked() && !expired
+			c.timerRunning = running
+			c.mutex.Unlock()
+			if expired {
+				c.update(func(bool) bool { return false })
+			}
+			c.reportTimes(!running)
+			if !running {
+				return
+			}
+		}
+	}()
+}
+
+// reportTimes reports OnTime and OffWaitTime which changed, at once, or
+// at most every second while they count down.
+func (c *OnOff) reportTimes(now bool) {
+	c.mutex.Lock()
+	dc := c.cluster
+	due := now || time.Since(c.timesReported) >= reportInterval
+	current := [2]uint16{c.onTime, c.offWaitTime}
+	previous := c.reported
+	if due {
+		c.timesReported = time.Now()
+		c.reported = current
+	}
+	c.mutex.Unlock()
+	if dc == nil || !due {
+		return
+	}
+	for i, name := range []string{"OnTime", "OffWaitTime"} {
+		if current[i] != previous[i] {
+			_ = dc.Changed(name)
+		}
+	}
 }
 
 // On returns the OnOff attribute.
@@ -243,15 +334,27 @@ func (c *OnOff) On() bool {
 	return c.on
 }
 
-// Set changes the OnOff attribute, as the commands do; an application
-// calls it when the hardware changes by itself, such as by a wall switch.
+// Set changes the OnOff attribute, as the On and Off commands do; an
+// application calls it when the hardware changes by itself, such as by a
+// wall switch. Off ends a timed on, leaving OffWaitTime to count down;
+// On, when not timed, ends the wait (1.5.7.1, 1.5.7.2).
 func (c *OnOff) Set(on bool) {
+	c.mutex.Lock()
+	if on && c.onTime == 0 {
+		c.offWaitTime = 0
+	}
+	if !on {
+		c.onTime = 0
+	}
+	c.mutex.Unlock()
 	c.update(func(bool) bool { return on })
+	c.reportTimes(true)
+	c.startTimer()
 }
 
-// Toggle inverts the OnOff attribute.
+// Toggle inverts the OnOff attribute, as On or Off does.
 func (c *OnOff) Toggle() {
-	c.update(func(on bool) bool { return !on })
+	c.Set(!c.On())
 }
 
 // update sets OnOff to next of its value, then tells the application and
@@ -261,11 +364,6 @@ func (c *OnOff) update(next func(on bool) bool) {
 	on := next(c.on)
 	changed := c.on != on
 	c.on = on
-	if !on && c.delayedOff != nil {
-		c.delayedOff.Stop()
-		c.delayedOff = nil
-		c.offGeneration++
-	}
 	handler := c.onChange
 	invalidateScene := c.invalidateScene
 	listeners := c.listeners
