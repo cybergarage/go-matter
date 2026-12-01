@@ -618,11 +618,7 @@ func TestOnOffTimedOffEdges(t *testing.T) {
 	// An even number of toggles at once leaves the light as it was.
 	var wg sync.WaitGroup
 	for range 50 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			c.Toggle()
-		}()
+		wg.Go(c.Toggle)
 	}
 	wg.Wait()
 	if c.On() {
