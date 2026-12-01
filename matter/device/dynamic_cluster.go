@@ -791,7 +791,17 @@ func (c *Cluster) Problems() ([]conformance.Problem, error) {
 			}
 		}
 	}
+	for id := range c.computed {
+		in.Attributes[uint32(id)] = true
+	}
 	c.mu.Unlock()
+	// The attributes a handler registered on the endpoint serves, such as
+	// Scenes Management's FabricSceneInfo, are there too.
+	if served, ok := c.ep.(attributeServer); ok {
+		for _, id := range served.servedAttributes(c.def.ID) {
+			in.Attributes[uint32(id)] = true
+		}
+	}
 	for _, id := range c.ep.AcceptedCommands(c.def.ID) {
 		in.Commands[uint32(id)] = true
 	}

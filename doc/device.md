@@ -208,6 +208,11 @@ devices to endpoints can pass a number of its choice instead.
 clusters, the values they kept, their groups and scenes, and reports the
 PartsLists which listed them.
 
+[examples/bridge](../examples/bridge) is such a bridge, with simulated
+devices: On/Off Lights built from `matter/device/cluster`, and a
+Temperature Sensor built from its device type by name with `Complete`,
+whose MeasuredValue it sets as the reading drifts.
+
 ### The clusters of `matter/device/cluster`
 
 On/Off, Identify, Groups and Scenes Management are built on dynamic

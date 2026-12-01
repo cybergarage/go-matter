@@ -50,14 +50,68 @@ func TestOnOffLightConforms(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := ep.Complete(); err != nil {
-		t.Fatal(err)
+	// The clusters serve what they compute or read with a handler, such as
+	// IdentifyTime and FabricSceneInfo, without Complete; Complete then has
+	// nothing to add.
+	for _, step := range []string{"as registered", "completed"} {
+		if step == "completed" {
+			if err := ep.Complete(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		problems, err := ep.Problems()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range problems {
+			t.Errorf("the On/Off Light %s: %v", step, p)
+		}
 	}
-	problems, err := ep.Problems()
+}
+
+// TestBridgedTemperatureSensorConforms builds the Temperature Sensor of
+// examples/bridge: a Bridged Node under an Aggregator, built from its
+// device type by name, whose reading is set.
+func TestBridgedTemperatureSensorConforms(t *testing.T) {
+	dev, err := device.New(device.WithPasscode(deviceCommissioningPasscode), device.WithDiscriminator(3002))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range problems {
-		t.Errorf("the On/Off Light: %v", p)
+	agg, err := dev.AddAggregator(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sensorType, err := dev.DeviceTypeByName("Temperature Sensor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := agg.AddBridgedNode(2, device.BridgedDeviceInfo{UniqueID: "bridged-temperature-0001"}, sensorType)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cluster.NewIdentify(cluster.IdentifyTypeNone).Register(node.Endpoint); err != nil {
+		t.Fatal(err)
+	}
+	if err := node.Complete(); err != nil {
+		t.Fatal(err)
+	}
+	c, ok := node.ClusterByID(0x0402)
+	if !ok {
+		t.Fatal("no Temperature Measurement")
+	}
+	if err := c.Set("MeasuredValue", 2150); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := c.Get("MeasuredValue"); err != nil || v != int64(2150) {
+		t.Errorf("MeasuredValue = %v (%v), want 2150", v, err)
+	}
+	for _, ep := range []*device.Endpoint{agg, node.Endpoint} {
+		problems, err := ep.Problems()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range problems {
+			t.Errorf("endpoint %d: %v", ep.ID(), p)
+		}
 	}
 }
