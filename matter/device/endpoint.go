@@ -312,6 +312,16 @@ func (ep *Endpoint) AcceptedCommands(cluster im.ClusterID) []im.CommandID {
 	return ep.server.AcceptedCommands(ep.id, cluster)
 }
 
+// attributeServer is a ClusterHost which tells the attributes it serves
+// for a cluster, whoever registered them.
+type attributeServer interface {
+	servedAttributes(cluster im.ClusterID) []im.AttributeID
+}
+
+func (ep *Endpoint) servedAttributes(cluster im.ClusterID) []im.AttributeID {
+	return ep.server.Attributes(ep.id, cluster)
+}
+
 // Catalog returns the data model catalog of the device.
 func (ep *Endpoint) Catalog() (*datamodel.Catalog, error) {
 	return ep.device.Catalog()

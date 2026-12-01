@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **examples/bridge**: a Matter Bridge with simulated bridged devices, On/Off Lights and a Temperature Sensor whose reading drifts, which chip-tool and ecosystems add as one node.
 - **IM: the response of an invoke, whole.** `im.InvokeResponse` has the response command's ID (`CommandID`) and its CommandFields as they arrived (`Fields`, as `im.CommandResponse` takes them), so a bridge relays a response as is; `Payload` no longer stops at a field which is a list or a structure, which it skips.
 - **Device: bridges.** `Device.AddAggregator` and `Endpoint.AddBridgedNode` (with `BridgedDeviceInfo`) build a bridge's composition: an Aggregator, Bridged Nodes under it with their Bridged Device Basic Information (a UniqueID made and kept when the device has none), `BridgedNode.SetReachable` reporting the change with ReachableChanged. `Endpoint.AddEndpoint` adds child endpoints, and the Descriptor's PartsList follows the composition: endpoint 0 every endpoint, the tree pattern its children, the full-family pattern every descendant (9.2.1). `AggregatorDeviceType`, `BridgedNodeDeviceType`, `Endpoint.Parent`. A chip-tool test reads the composition and switches a bridged light.
 - **Device: endpoints added and removed while running.** `Device.RemoveEndpoint` removes an endpoint and its descendants (their IM registrations, dynamic clusters and stored values, groups, scenes and fabric-removal handlers) and reports the PartsLists; `Device.NewEndpointID` hands out numbers never used before, from a store counter, so a removed bridged device's number is not reused (9.12.4). `im.Server.RemoveEndpoint`.
@@ -26,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Device: `Endpoint.Problems` and `Cluster.Problems` without `Complete`.** An attribute a cluster computes (`Compute`, such as Identify's IdentifyTime) or a handler serves (such as Scenes Management's FabricSceneInfo) counted as missing until `Complete` set a value for it.
 - **Device: reports in chunks.** A device built with `matter/device` sends a report which does not fit one message in chunks (MoreChunkedMessages, acknowledged one by one with a StatusResponse), and a list too large for a chunk emptied and then item by item: a Read, the priming report of a subscription and its later reports. Before, such a report went in one message larger than the IPv6 minimum MTU, which the peer could not decrypt, so a subscription to every attribute of the node, as a hub makes, failed.
 - **Device: writes in chunks.** A device accepts a write in several WriteRequestMessages (MoreChunkedMessages), as a commissioner sends a list too large for one message, such as an ACL: each chunk is answered with its own statuses, the access to an attribute is checked once for the whole write, a chunk with another TimedRequest flag is refused with TimedRequestMismatch, and the subscriptions are reported the written attributes after the last chunk. Before, each chunk was a write of its own.
 
