@@ -23,12 +23,12 @@ work with Google Home and Amazon Alexa and to fix its API.
 | Interaction Model server | Read, Write (with list appends), Invoke, timed interactions, Subscribe, group messages, events; reports and writes in chunks when they do not fit one message |
 | Root node clusters | Basic Information, Descriptor, General Commissioning, Network Commissioning (Ethernet), General Diagnostics (with test event triggers), Operational Credentials, Access Control, Administrator Commissioning, Group Key Management: every cluster the Root Node device type requires |
 | Root node events | StartUp, ShutDown and Leave (Basic Information), BootReason (General Diagnostics), AccessControlEntryChanged (Access Control) |
-| Application clusters | On/Off, Identify, Groups, Scenes Management (`matter/device/cluster`, built on dynamic clusters); every other cluster of the catalog as a dynamic cluster (`Endpoint.AddCluster`): attributes, writes, commands and events checked against its definition |
+| Application clusters | On/Off, Level Control, Identify, Groups, Scenes Management (`matter/device/cluster`, built on dynamic clusters); every other cluster of the catalog as a dynamic cluster (`Endpoint.AddCluster`): attributes, writes, commands and events checked against its definition |
 
 Not implemented yet:
 
 - Data version filters
-- The behaviors of the dynamic clusters (a Level Control transition, say), which the application implements
+- The behaviors of the dynamic clusters other than those of `matter/device/cluster` (a Color Control transition, say), which the application implements
 - Wi-Fi or Thread in Network Commissioning
 - Checking an endpoint against the requirements of its device types
 - Commissioning over BLE (not planned)
@@ -226,6 +226,22 @@ which the light device types require. On/Off keeps StartUpOnOff and
 OnOff across restarts, and starts as StartUpOnOff says (Off, On, Toggle,
 or as it was for null). The SDK 1.6.1 marks Scenes Management provisional;
 the cluster serves it as before.
+
+Level Control (`NewLevelControl`, with the OnOff and Lighting features of a
+light) moves CurrentLevel over the commands' transition times, in steps of
+a tenth of a second, calling `WithLevelHandler` at each step; Move goes at
+its rate, or DefaultMoveRate, and refuses a rate of 0; Stop stops where the
+level is. Coupled to the light's `OnOff` (`WithLevelOnOff`), the commands
+do nothing while it is off unless the Options (or the command's mask and
+override) have ExecuteIfOff, the commands with On/Off turn it on before
+moving up and off on reaching the lowest level, and On moves to OnLevel
+when it is set. Off leaves CurrentLevel as it is: dimming to off, and back
+on to the level, is the hardware's. CurrentLevel and StartUpCurrentLevel
+are kept across restarts. CurrentLevel is reported at most once a second
+while it moves, and at the end (its Q quality); RemainingTime when a
+transition starts and ends. The SDK 1.6.1 allows MinLevel only without
+Lighting, so the lowest level (`WithLevelRange`) is not an attribute. A
+scene stores CurrentLevel and recalls it over the scene's transition time.
 
 ## Versions
 
