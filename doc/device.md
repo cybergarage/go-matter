@@ -21,6 +21,7 @@ work with Google Home and Amazon Alexa and to fix its API.
 | Commissioning windows (multi-admin) | Implemented (Administrator Commissioning: enhanced and basic windows, RevokeCommissioning) |
 | Access control | Implemented: the ACL is checked on every request (Access Control) |
 | Interaction Model server | Read, Write (with list appends), Invoke, timed interactions, Subscribe, group messages, events; reports and writes in chunks when they do not fit one message |
+| Resource limits | CASE sessions and subscriptions up to CASESessionsPerFabric and SubscriptionsPerFabric (3) for each supported fabric: beyond, the least recently used CASE session and the oldest subscription go, first of a fabric over its 3, else of the fabric asking; a subscription with no room is refused with RESOURCE_EXHAUSTED |
 | Root node clusters | Basic Information, Descriptor, General Commissioning, Network Commissioning (Ethernet), General Diagnostics (with test event triggers), Operational Credentials, Access Control, Administrator Commissioning, Group Key Management: every cluster the Root Node device type requires |
 | Root node events | StartUp, ShutDown and Leave (Basic Information), BootReason (General Diagnostics), AccessControlEntryChanged (Access Control) |
 | Application clusters | On/Off, Level Control, Color Control, Identify, Groups, Scenes Management (`matter/device/cluster`, built on dynamic clusters); every other cluster of the catalog as a dynamic cluster (`Endpoint.AddCluster`): attributes, writes, commands and events checked against its definition |
@@ -30,7 +31,6 @@ Not implemented yet:
 - Data version filters
 - The behaviors of the dynamic clusters other than those of `matter/device/cluster` (a Window Covering's movement, say), which the application implements
 - Wi-Fi or Thread in Network Commissioning
-- Checking an endpoint against the requirements of its device types
 - Commissioning over BLE (not planned)
 
 `mattertest` runs chip-tool against a device: commissioning, ACL writes,
