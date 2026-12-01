@@ -24,9 +24,12 @@
 //	bridge -passcode 20202021 -discriminator 3840 -lights 2
 //	chip-tool pairing onnetwork-long 1 20202021 3840
 //	chip-tool descriptor read parts-list 1 1
-//	chip-tool onoff toggle 1 2
-//	chip-tool bridgeddevicebasicinformation read node-label 1 2
-//	chip-tool temperaturemeasurement subscribe measured-value 1 10 1 4
+//	chip-tool onoff toggle 1 3
+//	chip-tool bridgeddevicebasicinformation read node-label 1 3
+//	chip-tool temperaturemeasurement subscribe measured-value 1 10 1 2
+//
+// The bridged devices get a UniqueID each, made at the first start and
+// kept with -store.
 package main
 
 import (
@@ -48,88 +51,114 @@ import (
 	"github.com/cybergarage/go-matter/matter/types"
 )
 
-// aggregatorEndpoint is the endpoint of the Aggregator; the bridged
-// devices follow it.
-const aggregatorEndpoint = 1
+// The endpoints of the Aggregator, the temperature sensor and the lights.
+const (
+	aggregatorEndpoint im.EndpointID = 1
+	sensorEndpoint     im.EndpointID = 2
+	firstLightEndpoint im.EndpointID = 3
+	maxLights                        = 100
+)
 
 // temperatureMeasurement is the Temperature Measurement cluster (2.3).
 const temperatureMeasurement im.ClusterID = 0x0402
 
+// config is what the flags set.
+type config struct {
+	passcode      uint
+	discriminator uint
+	address       string
+	storeDir      string
+	lights        int
+	interval      time.Duration
+}
+
 func main() {
-	passcode := flag.Uint("passcode", 20202021, "setup passcode")
-	discriminator := flag.Uint("discriminator", 3840, "12-bit discriminator")
-	address := flag.String("address", device.DefaultAddress, "UDP address to listen on")
-	storeDir := flag.String("store", "", "directory keeping the fabrics and values across restarts (in memory if empty)")
-	lights := flag.Int("lights", 2, "number of bridged On/Off Lights")
-	interval := flag.Duration("interval", 10*time.Second, "interval of the temperature readings")
+	var cfg config
+	flag.UintVar(&cfg.passcode, "passcode", 20202021, "setup passcode")
+	flag.UintVar(&cfg.discriminator, "discriminator", 3840, "12-bit discriminator")
+	flag.StringVar(&cfg.address, "address", device.DefaultAddress, "UDP address to listen on")
+	flag.StringVar(&cfg.storeDir, "store", "", "directory keeping the fabrics and values across restarts (in memory if empty)")
+	flag.IntVar(&cfg.lights, "lights", 2, "number of bridged On/Off Lights")
+	flag.DurationVar(&cfg.interval, "interval", 10*time.Second, "interval of the temperature readings")
 	debug := flag.Bool("debug", false, "log debug messages")
 	flag.Parse()
 
 	if *debug {
 		log.EnableStdoutDebug(true)
 	}
-	if err := run(*passcode, *discriminator, *address, *storeDir, *lights, *interval); err != nil {
+	if err := run(cfg); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(passcode, discriminator uint, address, storeDir string, lights int, interval time.Duration) error {
-	if device.MaxDiscriminator < discriminator {
-		return fmt.Errorf("discriminator %d exceeds 12 bits", discriminator)
+func (cfg config) check() error {
+	switch {
+	case device.MaxDiscriminator < cfg.discriminator:
+		return fmt.Errorf("discriminator %d exceeds 12 bits", cfg.discriminator)
+	case cfg.lights < 0 || maxLights < cfg.lights:
+		return fmt.Errorf("lights %d is not between 0 and %d", cfg.lights, maxLights)
+	case cfg.interval <= 0:
+		return fmt.Errorf("interval %v is not positive", cfg.interval)
 	}
-	if lights < 0 || 100 < lights {
-		return fmt.Errorf("lights %d is not between 0 and 100", lights)
-	}
+	return nil
+}
+
+// newDevice returns the bridge's node, which keeps its state in
+// cfg.storeDir if given.
+func newDevice(cfg config) (*device.Device, error) {
 	attestation, err := testcreds.AttestationProvider()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	deviceStore := store.NewMemDeviceStore()
-	if storeDir != "" {
-		kv, err := store.NewFileKVStore(storeDir)
-		if err != nil {
-			return err
-		}
-		deviceStore = store.NewDeviceStore(kv)
-	}
-
-	dev, err := device.New(
-		device.WithPasscode(types.Passcode(passcode)),
-		device.WithDiscriminator(uint16(discriminator)),
-		device.WithAddress(address),
+	opts := []device.Option{
+		device.WithPasscode(types.Passcode(cfg.passcode)),
+		device.WithDiscriminator(uint16(cfg.discriminator)),
+		device.WithAddress(cfg.address),
 		device.WithVendorID(testcreds.VendorID),
 		device.WithProductID(testcreds.ProductID),
 		device.WithDeviceType(device.AggregatorDeviceType.ID),
 		device.WithDeviceName("go-matter Bridge"),
-		device.WithDeviceStore(deviceStore),
 		device.WithAttestationProvider(attestation),
-	)
+	}
+	if cfg.storeDir != "" {
+		kv, err := store.NewFileKVStore(cfg.storeDir)
+		if err != nil {
+			return nil, err
+		}
+		opts = append(opts, device.WithDeviceStore(store.NewDeviceStore(kv)))
+	}
+	return device.New(opts...)
+}
+
+func run(cfg config) error {
+	if err := cfg.check(); err != nil {
+		return err
+	}
+	dev, err := newDevice(cfg)
 	if err != nil {
 		return err
 	}
 
 	// 9.12.4. The Aggregator lists the bridged devices in its PartsList.
+	// Each keeps its endpoint whatever the number of lights, as a bridge
+	// does not give a device's endpoint to another.
 	agg, err := dev.AddAggregator(aggregatorEndpoint)
 	if err != nil {
 		return err
 	}
-	var bridged []*device.BridgedNode
-	id := im.EndpointID(aggregatorEndpoint)
-	for i := 1; i <= lights; i++ {
-		id++
-		light, err := addLight(agg, id, i)
+	sensor, sensorNode, err := addTemperatureSensor(dev, agg, sensorEndpoint)
+	if err != nil {
+		return err
+	}
+	bridged := []*device.BridgedNode{sensorNode}
+	for i := 1; i <= cfg.lights; i++ {
+		light, err := addLight(agg, firstLightEndpoint+im.EndpointID(i-1), i)
 		if err != nil {
 			return err
 		}
 		bridged = append(bridged, light)
 	}
-	id++
-	sensor, sensorNode, err := addTemperatureSensor(dev, agg, id)
-	if err != nil {
-		return err
-	}
-	bridged = append(bridged, sensorNode)
 	// What a device type needs and is missing, if anything.
 	for _, node := range bridged {
 		problems, err := node.Problems()
@@ -144,16 +173,15 @@ func run(passcode, discriminator uint, address, storeDir string, lights int, int
 	if err := dev.Start(); err != nil {
 		return err
 	}
-	svc := dev.CommissionableService()
-	fmt.Printf("Bridge listening on port %d, discriminator %d, passcode %d: %d lights on endpoints %d-%d, a temperature sensor on endpoint %d\n",
-		svc.Port, discriminator, passcode, lights, aggregatorEndpoint+1, aggregatorEndpoint+lights, id)
+	fmt.Printf("Bridge listening on port %d: a temperature sensor on endpoint %d, %d lights from endpoint %d\n",
+		dev.CommissionableService().Port, sensorEndpoint, cfg.lights, firstLightEndpoint)
 	if dev.IsCommissioningWindowOpen() {
-		fmt.Printf("commission it with: chip-tool pairing onnetwork-long <node-id> %d %d\n", passcode, discriminator)
+		fmt.Printf("commission it with: chip-tool pairing onnetwork-long <node-id> %d %d\n", cfg.passcode, cfg.discriminator)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	drift(ctx, sensor, interval)
+	drift(ctx, sensor, cfg.interval)
 	return dev.Stop()
 }
 
@@ -162,7 +190,6 @@ func run(passcode, discriminator uint, address, storeDir string, lights int, int
 func addLight(agg *device.Endpoint, id im.EndpointID, n int) (*device.BridgedNode, error) {
 	label := fmt.Sprintf("Light %d", n)
 	node, err := agg.AddBridgedNode(id, device.BridgedDeviceInfo{
-		UniqueID:    fmt.Sprintf("go-matter-bridge-light-%d", n),
 		NodeLabel:   label,
 		VendorName:  "go-matter",
 		ProductName: "Simulated Light",
@@ -205,7 +232,6 @@ func addTemperatureSensor(dev *device.Device, agg *device.Endpoint, id im.Endpoi
 		return nil, nil, err
 	}
 	node, err := agg.AddBridgedNode(id, device.BridgedDeviceInfo{
-		UniqueID:    "go-matter-bridge-temperature",
 		NodeLabel:   "Temperature",
 		VendorName:  "go-matter",
 		ProductName: "Simulated Temperature Sensor",
