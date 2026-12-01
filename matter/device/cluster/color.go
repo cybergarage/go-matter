@@ -488,10 +488,10 @@ func (c *ColorControl) moveTemperature(target uint16, d time.Duration) {
 func (c *ColorControl) temperatureLimits(req *device.CommandRequest) (int, int) {
 	lowest, highest := int(c.minMireds), int(c.maxMireds)
 	if v := intField(req, "ColorTemperatureMinimumMireds"); v != 0 {
-		lowest = max(v, lowest)
+		lowest = int(c.clampMireds(v))
 	}
 	if v := intField(req, "ColorTemperatureMaximumMireds"); v != 0 {
-		highest = min(v, highest)
+		highest = int(c.clampMireds(v))
 	}
 	return lowest, max(lowest, highest)
 }
@@ -630,10 +630,21 @@ func wrapHue(hue int) uint8 {
 
 // 3.2.8.4. MoveToHue.
 func (c *ColorControl) moveToHue(req *device.CommandRequest) im.CommandResult {
-	direction := intField(req, "Direction")
-	distance := hueDistance(int(c.Color().Hue), min(intField(req, "Hue"), maxHue), direction)
-	c.moveHS(distance, -1, tenths(req))
+	c.moveHueTo(min(intField(req, "Hue"), maxHue), intField(req, "Direction"), -1, tenths(req))
 	return success()
+}
+
+// moveHueTo moves the hue to hue in a direction, and the saturation to
+// saturation, or leaves it when it is negative, over d.
+func (c *ColorControl) moveHueTo(hue, direction, saturation int, d time.Duration) {
+	c.start(ColorModeHueSaturation, d, false, func(from Color, elapsed time.Duration) (Color, bool) {
+		distance := hueDistance(int(from.Hue), hue, direction)
+		from.Hue = wrapHue(int(from.Hue) + linear(0, distance, elapsed, d))
+		if saturation >= 0 {
+			from.Saturation = uint8(linear(int(from.Saturation), saturation, elapsed, d)) //nolint:gosec // between the two
+		}
+		return from, elapsed >= d
+	})
 }
 
 // moveHS moves the hue by distance and the saturation to saturation, or
@@ -724,8 +735,7 @@ func (c *ColorControl) stepSaturation(req *device.CommandRequest) im.CommandResu
 
 // 3.2.8.10. MoveToHueAndSaturation, the shortest way around the hues.
 func (c *ColorControl) moveToHueAndSaturation(req *device.CommandRequest) im.CommandResult {
-	distance := hueDistance(int(c.Color().Hue), min(intField(req, "Hue"), maxHue), directionShortest)
-	c.moveHS(distance, min(intField(req, "Saturation"), maxSaturation), tenths(req))
+	c.moveHueTo(min(intField(req, "Hue"), maxHue), directionShortest, min(intField(req, "Saturation"), maxSaturation), tenths(req))
 	return success()
 }
 
@@ -742,27 +752,28 @@ func (c *ColorControl) Set(color Color) {
 	c.MoveTo(color, 0)
 }
 
-// MoveTo moves the color to color, in its mode, over d.
+// MoveTo moves the color to color, in its mode, over d; the attributes of
+// the other modes are set at once.
 func (c *ColorControl) MoveTo(color Color, d time.Duration) {
 	c.moveTo(color, d, false)
 }
 
 func (c *ColorControl) moveTo(color Color, d time.Duration, recall bool) {
 	target := c.valid(color)
-	from := c.Color()
-	distance := hueDistance(int(from.Hue), int(target.Hue), directionShortest)
 	c.startTransition(target.Mode, d, false, recall, func(from Color, elapsed time.Duration) (Color, bool) {
+		next := target
 		switch target.Mode {
 		case ColorModeHueSaturation:
-			from.Hue = wrapHue(int(from.Hue) + linear(0, distance, elapsed, d))
-			from.Saturation = uint8(linear(int(from.Saturation), int(target.Saturation), elapsed, d)) //nolint:gosec // between the two
+			distance := hueDistance(int(from.Hue), int(target.Hue), directionShortest)
+			next.Hue = wrapHue(int(from.Hue) + linear(0, distance, elapsed, d))
+			next.Saturation = uint8(linear(int(from.Saturation), int(target.Saturation), elapsed, d)) //nolint:gosec // between the two
 		case ColorModeXY:
-			from.X = uint16(linear(int(from.X), int(target.X), elapsed, d)) //nolint:gosec // between the two
-			from.Y = uint16(linear(int(from.Y), int(target.Y), elapsed, d)) //nolint:gosec // between the two
+			next.X = uint16(linear(int(from.X), int(target.X), elapsed, d)) //nolint:gosec // between the two
+			next.Y = uint16(linear(int(from.Y), int(target.Y), elapsed, d)) //nolint:gosec // between the two
 		case ColorModeTemperature:
-			from.Mireds = uint16(linear(int(from.Mireds), int(target.Mireds), elapsed, d)) //nolint:gosec // between the two
+			next.Mireds = uint16(linear(int(from.Mireds), int(target.Mireds), elapsed, d)) //nolint:gosec // between the two
 		}
-		return from, elapsed >= d
+		return next, elapsed >= d
 	})
 }
 
@@ -802,13 +813,14 @@ func (c *ColorControl) startTransition(mode ColorMode, d time.Duration, endless,
 	}
 	c.reported = time.Time{}
 	modeChanged := c.color.Mode != mode
-	c.color.Mode = mode
 	from.Mode = mode
 	c.mutex.Unlock()
-	c.commit.Unlock()
+	// The mode is published in the order of the transitions; the color,
+	// with its mode, at the first step.
 	if modeChanged {
 		c.setMode(mode)
 	}
+	c.commit.Unlock()
 	if immediate {
 		next, _ := step(from, d)
 		c.stepTo(generation, next, recall)
@@ -964,7 +976,7 @@ func (c *ColorControl) SceneValues() []SceneAttributeValue {
 }
 
 // RecallScene moves the color to the one a scene stores, in its mode,
-// over transition.
+// over transition; the attributes of the other modes are set at once.
 func (c *ColorControl) RecallScene(values []SceneAttributeValue, d time.Duration) {
 	color := c.Color()
 	for _, v := range values {

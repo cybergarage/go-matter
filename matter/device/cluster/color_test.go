@@ -231,7 +231,7 @@ func TestHueDistance(t *testing.T) {
 func TestColorControlStartUpAndScenes(t *testing.T) {
 	attributes := store.NewMemDeviceStore().(store.AttributeStore)
 	l := newColorLight(t, attributes, WithXY())
-	l.color.Set(Color{Mode: ColorModeXY, X: 10000, Y: 12000})
+	l.color.Set(Color{Mode: ColorModeXY, X: 10000, Y: 12000, Mireds: 250})
 	if l = newColorLight(t, attributes, WithXY()); l.color.Color() != (Color{Mode: ColorModeXY, X: 10000, Y: 12000, Mireds: 250}) {
 		t.Fatalf("restarts with %+v", l.color.Color())
 	}
@@ -247,14 +247,40 @@ func TestColorControlStartUpAndScenes(t *testing.T) {
 	if err := scenes.Register(l.ep); err != nil {
 		t.Fatal(err)
 	}
-	l.color.Set(Color{Mode: ColorModeXY, X: 20000, Y: 21000})
+	l.color.Set(Color{Mode: ColorModeXY, X: 20000, Y: 21000, Mireds: 250})
 	if s := responseStatus(t, l.ep.invoke(t, ScenesManagementClusterID, StoreSceneCommandID, map[uint8]uint64{0: 0, 1: 4})); s != im.StatusSuccess {
 		t.Fatalf("StoreScene: status %#x", uint8(s))
 	}
-	l.color.Set(Color{Mode: ColorModeTemperature, Mireds: 200})
+	l.color.Set(Color{Mode: ColorModeTemperature, X: 20000, Y: 21000, Mireds: 200})
 	l.ep.invoke(t, ScenesManagementClusterID, RecallSceneCommandID, map[uint8]uint64{0: 0, 1: 4, 2: 300})
-	l.waitFor(t, "the recalled scene", func(c Color) bool { return c.Mode == ColorModeXY && c.X == 20000 && c.Y == 21000 })
+	// The color temperature, of another mode, is recalled too.
+	l.color.Set(Color{Mode: ColorModeXY, X: 1000, Y: 2000, Mireds: 200})
+	l.ep.invoke(t, ScenesManagementClusterID, RecallSceneCommandID, map[uint8]uint64{0: 0, 1: 4, 2: 300})
+	l.waitFor(t, "the recalled scene", func(c Color) bool { return c.Mode == ColorModeXY && c.X == 20000 && c.Y == 21000 && c.Mireds == 250 })
 	if valid, _ := sceneInfo(t, l.ep)[3].Bool(); !valid {
 		t.Fatal("the scene recalled over a transition is not valid")
 	}
+}
+
+// TestColorControlModeChange switches to a mode whose values are already
+// the target's, which is still a change of the color.
+func TestColorControlModeChange(t *testing.T) {
+	l := newColorLight(t, nil, WithXY(), WithColorTemperatureRange(153, 500))
+	l.color.Set(Color{Mode: ColorModeXY, X: 100, Y: 200, Mireds: 300})
+	l.mutex.Lock()
+	l.steps = 0
+	l.mutex.Unlock()
+	l.invokeColor(t, MoveToColorTemperatureCommandID, map[uint8]int{0: 300, 1: 0, 2: 0, 3: 0})
+	if c := l.color.Color(); c.Mode != ColorModeTemperature {
+		t.Fatalf("MoveToColorTemperature to the same temperature: mode %d", c.Mode)
+	}
+	l.mutex.Lock()
+	steps := l.steps
+	l.mutex.Unlock()
+	if steps != 1 {
+		t.Fatalf("the handler was told %d times of the change of mode, want once", steps)
+	}
+	// A command's minimum above the physical maximum stays within it.
+	l.invokeColor(t, MoveColorTemperatureCommandID, map[uint8]int{0: colorMoveUp, 1: 1000, 2: 600, 3: 0, 4: 0, 5: 0})
+	l.waitFor(t, "MoveColorTemperature with a minimum of 600", func(c Color) bool { return c.Mireds == 500 })
 }
