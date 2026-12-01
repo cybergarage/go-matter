@@ -136,6 +136,10 @@ func (c *Identify) Register(ep Endpoint) error {
 			if !ok || !knownEffects[effect] {
 				return im.CommandStatus(im.StatusConstraintError)
 			}
+			// A malformed variant, null or beyond enum8, is not one.
+			if v, ok := req.Fields["EffectVariant"].(uint64); !ok || 0xFF < v {
+				return im.CommandStatus(im.StatusConstraintError)
+			}
 			const variant = 0
 			c.mutex.Lock()
 			h := c.onEffect

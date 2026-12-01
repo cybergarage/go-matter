@@ -64,14 +64,19 @@ type OnOff struct {
 	on      bool
 	// onTime and offWaitTime count down in tenths of a second while the
 	// light is on with a timed off, and off waiting (1.5.6.3).
-	onTime        uint16
-	offWaitTime   uint16
-	timerRunning  bool
+	onTime       uint16
+	offWaitTime  uint16
+	timerRunning bool
+	// timedOn is a timed on of OnWithTimedOff, which ends when OnTime is
+	// 0.
+	timedOn       bool
 	timesReported time.Time
 	// reported are OnTime and OffWaitTime as last reported.
 	reported        [2]uint16
 	invalidateScene func()
 	onChange        func(on bool)
+	// publish orders the publications of OnOff.
+	publish sync.Mutex
 	// listeners are the clusters coupled to OnOff, such as Level Control.
 	listeners []func(on bool)
 }
@@ -105,10 +110,12 @@ func NewOnOff(opts ...OnOffOption) *OnOff {
 		onTime:          0,
 		offWaitTime:     0,
 		timerRunning:    false,
+		timedOn:         false,
 		timesReported:   time.Time{},
 		reported:        [2]uint16{},
 		invalidateScene: nil,
 		onChange:        nil,
+		publish:         sync.Mutex{},
 		listeners:       nil,
 	}
 	for _, opt := range opts {
@@ -232,41 +239,64 @@ func (c *OnOff) onWithTimedOff(req *device.CommandRequest) im.CommandResult {
 	control, _ := req.Fields["OnOffControl"].(uint64)
 	onTime, _ := req.Fields["OnTime"].(uint64)
 	offWaitTime, _ := req.Fields["OffWaitTime"].(uint64)
-	c.mutex.Lock()
-	on := c.on
-	if control&onWithTimedOffAcceptOnlyOn != 0 && !on {
-		c.mutex.Unlock()
-		return im.CommandStatus(im.StatusSuccess)
-	}
-	waiting := !on && c.offWaitTime > 0
-	if waiting {
-		c.offWaitTime = min(c.offWaitTime, uint16(offWaitTime)) //nolint:gosec // checked against int16u
-	} else {
+	accepted := true
+	c.update(func(on bool) bool {
+		if control&onWithTimedOffAcceptOnlyOn != 0 && !on {
+			accepted = false
+			return on
+		}
+		if !on && c.offWaitTime > 0 {
+			c.offWaitTime = min(c.offWaitTime, uint16(offWaitTime)) //nolint:gosec // checked against int16u
+			return on
+		}
 		c.onTime = max(c.onTime, uint16(onTime)) //nolint:gosec // checked against int16u
 		c.offWaitTime = uint16(offWaitTime)      //nolint:gosec // checked against int16u
+		c.timedOn = c.onTime < 0xFFFF && c.offWaitTime < 0xFFFF
+		return true
+	})
+	if accepted {
+		c.reportTimes(true)
+		c.startTimer()
 	}
-	c.mutex.Unlock()
-	if !waiting {
-		c.update(func(bool) bool { return true })
-	}
-	c.reportTimes(true)
-	c.startTimer()
 	return im.CommandStatus(im.StatusSuccess)
 }
 
-// countsDown tells whether OnTime or OffWaitTime counts down: 0xFFFF
-// does not (1.5.6.3).
+// countsDownLocked tells whether the timer has something to do: a timed
+// on, which ends when OnTime is 0, or a wait off; 0xFFFF does not count
+// down (1.5.6.3).
 func (c *OnOff) countsDownLocked() bool {
 	if c.on {
-		return 0 < c.onTime && c.onTime < 0xFFFF
+		return c.timedOn && c.onTime < 0xFFFF
 	}
 	return 0 < c.offWaitTime && c.offWaitTime < 0xFFFF
+}
+
+// tickLocked counts down one tenth of a second, and returns whether the
+// light is on after: a timed on whose OnTime is 0, written so or counted
+// down, ends.
+func (c *OnOff) tickLocked(on bool) bool {
+	switch {
+	case !c.countsDownLocked():
+	case on:
+		if c.onTime > 0 {
+			c.onTime--
+		}
+		if c.onTime == 0 {
+			c.offWaitTime = 0
+			c.timedOn = false
+			return false
+		}
+	default:
+		c.offWaitTime--
+	}
+	return on
 }
 
 // startTimer counts OnTime or OffWaitTime down every tenth of a second
 // while one of them does, from an OnWithTimedOff on, as the SDK does: an
 // Off then leaves OffWaitTime counting. The light turns off when OnTime
-// reaches 0.
+// reaches 0, in the same step as the count, so that a command between
+// them is not undone.
 func (c *OnOff) startTimer() {
 	c.mutex.Lock()
 	if c.timerRunning || !c.countsDownLocked() {
@@ -279,25 +309,13 @@ func (c *OnOff) startTimer() {
 		ticker := time.NewTicker(transitionTick)
 		defer ticker.Stop()
 		for range ticker.C {
-			c.mutex.Lock()
-			expired := false
-			switch {
-			case !c.countsDownLocked():
-			case c.on:
-				c.onTime--
-				if c.onTime == 0 {
-					c.offWaitTime = 0
-					expired = true
-				}
-			default:
-				c.offWaitTime--
-			}
-			running := c.countsDownLocked() && !expired
-			c.timerRunning = running
-			c.mutex.Unlock()
-			if expired {
-				c.update(func(bool) bool { return false })
-			}
+			running := false
+			c.update(func(on bool) bool {
+				on = c.tickLocked(on)
+				running = c.countsDownLocked()
+				c.timerRunning = running
+				return on
+			})
 			c.reportTimes(!running)
 			if !running {
 				return
@@ -341,25 +359,32 @@ func (c *OnOff) On() bool {
 // wall switch. Off ends a timed on, leaving OffWaitTime to count down;
 // On, when not timed, ends the wait (1.5.7.1, 1.5.7.2).
 func (c *OnOff) Set(on bool) {
-	c.mutex.Lock()
-	if on && c.onTime == 0 {
-		c.offWaitTime = 0
-	}
-	if !on {
-		c.onTime = 0
-	}
-	c.mutex.Unlock()
-	c.update(func(bool) bool { return on })
+	c.update(func(bool) bool { return c.switchLocked(on) })
 	c.reportTimes(true)
 }
 
 // Toggle inverts the OnOff attribute, as On or Off does.
 func (c *OnOff) Toggle() {
-	c.Set(!c.On())
+	c.update(func(on bool) bool { return c.switchLocked(!on) })
+	c.reportTimes(true)
 }
 
-// update sets OnOff to next of its value, then tells the application and
-// the subscriptions if it changed.
+// switchLocked applies On or Off to the timer's attributes, and returns
+// on.
+func (c *OnOff) switchLocked(on bool) bool {
+	if on && c.onTime == 0 {
+		c.offWaitTime = 0
+	}
+	if !on {
+		c.onTime = 0
+		c.timedOn = false
+	}
+	return on
+}
+
+// update sets OnOff to next of its value, which next computes, with the
+// timer's attributes, under the lock; then it tells the application and
+// the subscriptions if OnOff changed.
 func (c *OnOff) update(next func(on bool) bool) {
 	c.mutex.Lock()
 	on := next(c.on)
@@ -378,7 +403,14 @@ func (c *OnOff) update(next func(on bool) bool) {
 	if invalidateScene != nil {
 		invalidateScene()
 	}
-	c.setAttribute("OnOff", on)
+	// The attribute takes the value OnOff has now, not the one of this
+	// update: an update made meanwhile may have published its value
+	// already, and the last to publish must leave the latest. The lock is
+	// over the publication only; over the handler, it would block a
+	// handler which calls Set.
+	c.publish.Lock()
+	c.setAttribute("OnOff", c.On())
+	c.publish.Unlock()
 	// With Lighting, turning on makes the global scene control valid
 	// again (1.5.6.2).
 	if on {
