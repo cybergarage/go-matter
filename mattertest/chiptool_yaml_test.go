@@ -25,7 +25,6 @@ package mattertest
 import (
 	"bufio"
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -110,8 +109,10 @@ func lookupYAMLRunner(t *testing.T) *yamlRunner {
 }
 
 // run runs a YAML test against a node chip-tool commissioned, logging its
-// output, and returns whether it passed.
-func (r *yamlRunner) run(t *testing.T, chipTool *chipTool, test, pics string, nodeID uint64, endpoint int) bool {
+// output, and returns whether it passed. The tests keep their own
+// endpoints: 1, the light, for most; 0 and the PIXIT endpoints 1 and 2 for
+// Test_TC_G_2_4.
+func (r *yamlRunner) run(t *testing.T, chipTool *chipTool, test, pics string, nodeID uint64) bool {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), yamlTestTimeout)
 	defer cancel()
@@ -121,7 +122,6 @@ func (r *yamlRunner) run(t *testing.T, chipTool *chipTool, test, pics string, no
 		"--server_arguments", "interactive server --storage-directory " + chipTool.storage,
 		"--PICS", pics,
 		"--nodeId", nodeArg(nodeID),
-		"--endpoint", fmt.Sprint(endpoint),
 	}
 	t.Logf("$ %s %s", r.python, strings.Join(args, " "))
 	cmd := exec.CommandContext(ctx, r.python, args...)
@@ -169,7 +169,7 @@ func TestChipToolCertification(t *testing.T) {
 			// A second light, PIXIT.G.ENDPOINT2 of Test_TC_G_2_4.
 			addDimmableLight(t, d.dev, lightEndpoint+1, "Dimmable Light")
 			chipTool.pair(t, d.nodeID, chipToolPasscode, d.discriminator)
-			if !runner.run(t, chipTool, test, pics, d.nodeID, int(lightEndpoint)) {
+			if !runner.run(t, chipTool, test, pics, d.nodeID) {
 				t.Errorf("%s failed", test)
 			}
 		})

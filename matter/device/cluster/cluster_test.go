@@ -587,3 +587,69 @@ func TestOnOffTimedOff(t *testing.T) {
 		t.Fatalf("OffWaitTime %d after the wait", offWait)
 	}
 }
+
+// TestOnOffTimedOffEdges covers an OnWithTimedOff of OnTime 0, which ends
+// at the next tick, an OnTime written to 0 during a timed on, and toggles
+// at once, which invert as many times.
+func TestOnOffTimedOffEdges(t *testing.T) {
+	c := NewOnOff()
+	ep := newFakeEndpoint()
+	if err := c.Register(ep); err != nil {
+		t.Fatal(err)
+	}
+	waitOff := func(what string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for c.On() && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if c.On() {
+			t.Fatalf("%s: the light stays on", what)
+		}
+	}
+	ep.invoke(t, OnOffClusterID, OnWithTimedOffCommandID, map[uint8]uint64{0: 0, 1: 0, 2: 0})
+	waitOff("OnWithTimedOff with OnTime 0")
+	ep.invoke(t, OnOffClusterID, OnWithTimedOffCommandID, map[uint8]uint64{0: 0, 1: 600, 2: 0})
+	if s := ep.write(t, OnOffClusterID, OnTimeAttributeID, func(enc tlv.Encoder, tag tlv.Tag) { enc.PutUnsigned2(tag, 0) }); s != im.StatusSuccess {
+		t.Fatalf("write OnTime: status %#x", uint8(s))
+	}
+	waitOff("OnTime written to 0 during a timed on")
+
+	// An even number of toggles at once leaves the light as it was.
+	var wg sync.WaitGroup
+	for range 50 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c.Toggle()
+		}()
+	}
+	wg.Wait()
+	if c.On() {
+		t.Fatal("50 toggles at once turned the light on")
+	}
+}
+
+func TestIdentifyTriggerEffectVariant(t *testing.T) {
+	ep := newFakeEndpoint()
+	if err := NewIdentify(IdentifyTypeLightOutput).Register(ep); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		variant func(tlv.Encoder)
+		want    im.Status
+	}{
+		{"an unknown variant", func(enc tlv.Encoder) { _ = enc.PutUnsigned(tlv.NewContextTag(1), 0x42) }, im.StatusSuccess},
+		{"a null variant", func(enc tlv.Encoder) { enc.PutNull(tlv.NewContextTag(1)) }, im.StatusConstraintError},
+		{"a variant beyond enum8", func(enc tlv.Encoder) { _ = enc.PutUnsigned(tlv.NewContextTag(1), 0x100) }, im.StatusConstraintError},
+	} {
+		r := ep.invokeWith(t, IdentifyClusterID, TriggerEffectCommandID, func(enc tlv.Encoder) {
+			_ = enc.PutUnsigned(tlv.NewContextTag(0), 0)
+			tc.variant(enc)
+		})
+		if r.Status != tc.want {
+			t.Errorf("TriggerEffect with %s: status %#x, want %#x", tc.name, uint8(r.Status), uint8(tc.want))
+		}
+	}
+}
