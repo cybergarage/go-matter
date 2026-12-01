@@ -71,6 +71,9 @@ type Session struct {
 	fabricIndex uint8
 	peerNodeID  uint64
 	peerCATs    []uint32
+	// lastActive is when the session last served a request, guarded by
+	// the device's lock.
+	lastActive time.Time
 }
 
 // Keys returns the session's keys.
@@ -918,6 +921,7 @@ func (d *Device) addSessionLocked(pt *peerTransport, sessionID types.SessionID, 
 		fabricIndex: fabricIndex,
 		peerNodeID:  peerNodeID,
 		peerCATs:    peerCATs,
+		lastActive:  time.Now(),
 	}
 	// The device retransmits its reliable messages over UDP until the
 	// peer acknowledges them (4.12. Message Reliability Protocol), at the
@@ -932,6 +936,9 @@ func (d *Device) addSessionLocked(pt *peerTransport, sessionID types.SessionID, 
 		}),
 	)
 	d.sessions[sessionID] = sess
+	if isCASE {
+		d.evictSessionsLocked(sess)
+	}
 	d.wg.Add(1)
 	go d.serveSession(sess)
 	return sess
@@ -957,6 +964,9 @@ func (d *Device) serveSession(sess *Session) {
 	for {
 		err := d.imServer.ServeOne(sess.secure)
 		if err == nil {
+			d.mu.Lock()
+			sess.touchLocked()
+			d.mu.Unlock()
 			continue
 		}
 		if sess.transport.isClosed() {

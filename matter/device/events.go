@@ -84,6 +84,8 @@ func (d *Device) registerEvents() {
 	srv.SetSessionFabric(func(sess im.SecureSession) uint8 {
 		return d.lookupSession(sess).fabricIndex
 	})
+	// SubscriptionsPerFabric for each fabric the device supports (8.5.1).
+	srv.SetSubscriptionLimits(defaultSubscriptionsPerFabric, int(d.supportedFabrics)*defaultSubscriptionsPerFabric)
 }
 
 // numberEvents numbers the events of this boot after those of the boots

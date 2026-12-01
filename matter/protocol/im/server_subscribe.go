@@ -98,9 +98,13 @@ func (p requestedPath) matches(ap AttributePath) bool {
 // reports the attributes of its paths which changed, at most every
 // minInterval, and at least every maxInterval, empty if nothing did.
 type subscription struct {
-	id             uint32
-	server         *Server
-	sess           SecureSession
+	id     uint32
+	server *Server
+	sess   SecureSession
+	// fabric is the fabric of the session, and serial orders the
+	// subscriptions by age, for the limits.
+	fabric         uint8
+	serial         uint64
 	paths          []requestedPath
 	eventPaths     []eventRequestPath
 	fabricFiltered bool
@@ -141,6 +145,11 @@ type subscriptions struct {
 	reads map[pendingKey][][]byte
 	// writes holds the writes whose chunks are still to come (8.7.2.3).
 	writes map[pendingKey]*chunkedWrite
+	// perFabric and total are the limits of SetSubscriptionLimits; serial
+	// numbers the subscriptions.
+	perFabric int
+	total     int
+	serial    uint64
 }
 
 func newSubscriptions() *subscriptions {
@@ -150,7 +159,94 @@ func newSubscriptions() *subscriptions {
 		pending: map[pendingKey]*subscription{},
 		reads:   map[pendingKey][][]byte{},
 		writes:  map[pendingKey]*chunkedWrite{},
+
+		perFabric: 0,
+		total:     0,
+		serial:    0,
 	}
+}
+
+// SetSubscriptionLimits limits the subscriptions the server keeps to
+// total, of which each fabric is guaranteed perFabric (8.5.1, the minima
+// of SubscriptionsPerFabric): a new subscription beyond total ends the
+// oldest of its fabric when the fabric has perFabric or more, and
+// otherwise the oldest of a fabric which has more than perFabric; when
+// there is none, it is refused with RESOURCE_EXHAUSTED. A total of 0, the
+// default, does not limit them. The fabric of a session is the one
+// SetSessionFabric tells.
+func (s *Server) SetSubscriptionLimits(perFabric, total int) {
+	s.subs.mutex.Lock()
+	defer s.subs.mutex.Unlock()
+	s.subs.perFabric = perFabric
+	s.subs.total = total
+}
+
+// admit makes room for a new subscription within the limits, ending
+// another if needed, and when there is room holds it as pending at key,
+// so that it counts from then on.
+func (s *Server) admit(sub *subscription, key pendingKey) bool {
+	s.subs.mutex.Lock()
+	defer s.subs.mutex.Unlock()
+	if !s.makeRoomLocked(sub) {
+		return false
+	}
+	s.subs.pending[key] = sub
+	return true
+}
+
+func (s *Server) makeRoomLocked(sub *subscription) bool {
+	s.subs.serial++
+	sub.serial = s.subs.serial
+	if s.subs.total <= 0 {
+		return true
+	}
+	all := make([]*subscription, 0, len(s.subs.active)+len(s.subs.pending))
+	counts := map[uint8]int{}
+	for _, other := range s.subs.active {
+		all = append(all, other)
+		counts[other.fabric]++
+	}
+	for _, other := range s.subs.pending {
+		all = append(all, other)
+		counts[other.fabric]++
+	}
+	if len(all) < s.subs.total {
+		return true
+	}
+	over := counts[sub.fabric] >= s.subs.perFabric
+	var victim *subscription
+	for _, other := range all {
+		eligible := other.fabric == sub.fabric
+		if !over {
+			eligible = other.fabric != sub.fabric && counts[other.fabric] > s.subs.perFabric
+		}
+		if eligible && (victim == nil || other.serial < victim.serial) {
+			victim = other
+		}
+	}
+	if victim == nil {
+		return false
+	}
+	log.Infof("im: subscription %d on fabric %d ends to make room for one on fabric %d", victim.id, victim.fabric, sub.fabric)
+	victim.stop()
+	delete(s.subs.active, victim.id)
+	for key, pending := range s.subs.pending {
+		if pending == victim {
+			delete(s.subs.pending, key)
+		}
+	}
+	return true
+}
+
+// sessionFabric returns the fabric of a session, or 0.
+func (s *Server) sessionFabric(sess SecureSession) uint8 {
+	s.events.mutex.Lock()
+	fabricOf := s.events.fabricOf
+	s.events.mutex.Unlock()
+	if fabricOf == nil {
+		return 0
+	}
+	return fabricOf(sess)
 }
 
 func newSubscriptionID() uint32 {
@@ -184,6 +280,8 @@ func (s *Server) serveSubscribe(sess SecureSession, exchange message.ExchangeID,
 		id:             newSubscriptionID(),
 		server:         s,
 		sess:           sess,
+		fabric:         s.sessionFabric(sess),
+		serial:         0,
 		paths:          req.paths,
 		eventPaths:     req.eventPaths,
 		fabricFiltered: req.fabricFiltered,
@@ -200,20 +298,30 @@ func (s *Server) serveSubscribe(sess SecureSession, exchange message.ExchangeID,
 		done:           make(chan struct{}),
 		once:           sync.Once{},
 	}
+	key := pendingKey{sess: sess, exchange: exchange}
+	if !s.admit(sub, key) {
+		log.Infof("im: a subscription on fabric %d is refused: the subscriptions are at their limit", sub.fabric)
+		return sendStatusResponse(sess, exchange, StatusResourceExhausted)
+	}
 	events, nextEvent, err := s.eventReports(sess, req.eventPaths, req.eventMin, true)
-	if err != nil {
-		return err
+	if err == nil {
+		sub.nextEvent = nextEvent
+		var chunks [][]byte
+		chunks, err = encodeReportData(s.readReports(sess, req.paths, req.fabricFiltered, nil), events, &sub.id, false)
+		if err == nil {
+			s.subs.mutex.Lock()
+			sub.priming = chunks[1:]
+			s.subs.mutex.Unlock()
+			return sendIMResponse(sess, exchange, message.ReportDataMessage, chunks[0])
+		}
 	}
-	sub.nextEvent = nextEvent
-	chunks, err := encodeReportData(s.readReports(sess, req.paths, req.fabricFiltered, nil), events, &sub.id, false)
-	if err != nil {
-		return err
-	}
-	sub.priming = chunks[1:]
+	// The slot the subscription held is free again.
 	s.subs.mutex.Lock()
-	s.subs.pending[pendingKey{sess: sess, exchange: exchange}] = sub
+	if s.subs.pending[key] == sub {
+		delete(s.subs.pending, key)
+	}
 	s.subs.mutex.Unlock()
-	return sendIMResponse(sess, exchange, message.ReportDataMessage, chunks[0])
+	return err
 }
 
 // serveStatusResponse answers a StatusResponse acknowledging a chunk of a
@@ -264,7 +372,11 @@ func (s *Server) serveStatusResponse(sess SecureSession, exchange message.Exchan
 		s.subs.mutex.Unlock()
 		return sendIMResponse(sess, exchange, message.ReportDataMessage, next)
 	}
+	// The subscription is active before the peer learns it is: a change
+	// right after the SubscribeResponse is reported, not lost. It stays
+	// counted for the limits throughout.
 	delete(s.subs.pending, key)
+	s.subs.active[sub.id] = sub
 	s.subs.mutex.Unlock()
 	enc := tlv.NewEncoder()
 	enc.BeginStructure(tlv.NewAnonymousTag())
@@ -272,13 +384,9 @@ func (s *Server) serveStatusResponse(sess SecureSession, exchange message.Exchan
 	enc.PutUnsigned2(tlv.NewContextTag(2), uint16(min(sub.maxInterval/time.Second, 0xFFFF))) // nolint: gosec // bounded above
 	enc.PutUnsigned1(tlv.NewContextTag(interactionModelRevisionTag), interactionModelRevision)
 	if err := enc.EndContainer(); err != nil {
+		s.endSubscription(sub.id)
 		return err
 	}
-	// The subscription is active before the peer learns it is: a change
-	// right after the SubscribeResponse is reported, not lost.
-	s.subs.mutex.Lock()
-	s.subs.active[sub.id] = sub
-	s.subs.mutex.Unlock()
 	if err := sendIMResponse(sess, exchange, message.SubscribeResponseMessage, enc.Bytes()); err != nil {
 		s.endSubscription(sub.id)
 		return err

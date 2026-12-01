@@ -16,6 +16,7 @@ package mattertest
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -33,11 +34,17 @@ import (
 
 const subscribeLightDiscriminator = 0x0ABD
 
+// bridgedLights is how many bridged lights the device of
+// TestSubscribeToDevice has besides its light.
+const bridgedLights = 40
+
 // TestSubscribeToDevice commissions an On/Off Light built with
 // matter/device, connects to it with a short deadline, and subscribes to
 // its OnOff attribute: the priming report, a change made with Toggle on
 // the same node, and a change made on the device after the connect
-// deadline has passed, which the node's session outlives.
+// deadline has passed, which the node's session outlives. It then
+// subscribes to every attribute of the device, which also bridges
+// bridgedLights lights, as a hub does.
 func TestSubscribeToDevice(t *testing.T) {
 	if testing.Short() {
 		t.Skip("uses mDNS on the network; skipped with -short")
@@ -68,6 +75,19 @@ func TestSubscribeToDevice(t *testing.T) {
 	light := cluster.NewOnOff()
 	if err := light.Register(ep); err != nil {
 		t.Fatal(err)
+	}
+	// A bridge's many endpoints too, whose priming report takes many
+	// chunks: an Aggregator with bridgedLights lights.
+	agg, err := dev.AddAggregator(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range bridgedLights {
+		node, err := agg.AddBridgedNode(im.EndpointID(3+i), device.BridgedDeviceInfo{UniqueID: fmt.Sprintf("subscribe-light-%d", i)}, device.OnOffLightDeviceType)
+		if err != nil {
+			t.Fatal(err)
+		}
+		registerLight(t, node.Endpoint)
 	}
 
 	mpc := buildManualPairingCodeForTest(t, subscribeLightDiscriminator, deviceCommissioningPasscode, testcreds.VendorID, testcreds.ProductID)
@@ -192,7 +212,7 @@ func TestSubscribeToDevice(t *testing.T) {
 		for _, a := range r.Attributes {
 			endpoints[a.Path.Endpoint] = true
 		}
-		if !r.Priming || len(r.Attributes) < 50 || !endpoints[0] || !endpoints[1] {
+		if !r.Priming || len(r.Attributes) < 40*bridgedLights || len(endpoints) != 3+bridgedLights {
 			t.Fatalf("the priming report of every attribute has %d attributes of endpoints %v", len(r.Attributes), endpoints)
 		}
 	case <-time.After(10 * time.Second):
