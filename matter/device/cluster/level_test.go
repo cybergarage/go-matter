@@ -144,6 +144,13 @@ func TestLevelControl(t *testing.T) {
 	if l.level.Level() != 1 || l.onOff.On() {
 		t.Fatalf("StepWithOnOff down 250: level %d, on %v; want 1, off", l.level.Level(), l.onOff.On())
 	}
+	// Down while off, the light stays off.
+	ep.invokeLevel(t, MoveToLevelWithOnOffCommandID, map[uint8]any{0: 100, 1: 0, 2: 0, 3: 0})
+	l.onOff.Set(false)
+	ep.invokeLevel(t, StepWithOnOffCommandID, map[uint8]any{0: 1, 1: 10, 2: 0, 3: 0, 4: 0})
+	if l.level.Level() != 90 || l.onOff.On() {
+		t.Fatalf("StepWithOnOff down 10 while off: level %d, on %v; want 90, off", l.level.Level(), l.onOff.On())
+	}
 	ep.invokeLevel(t, MoveToLevelWithOnOffCommandID, map[uint8]any{0: 120, 1: 0, 2: 0, 3: 0})
 
 	// A transition: steps, RemainingTime, the end reported.
@@ -209,5 +216,34 @@ func TestLevelControlStartUp(t *testing.T) {
 	l.level.RecallScene([]SceneAttributeValue{{Attribute: CurrentLevelAttributeID, Value: 250, Bits: 8}}, 0)
 	if l.level.Level() != 200 {
 		t.Fatalf("a scene recalled at 250 sets %d, want MaxLevel 200", l.level.Level())
+	}
+}
+
+// TestLevelControlScene recalls a scene over a transition, which leaves
+// it valid.
+func TestLevelControlScene(t *testing.T) {
+	l := newLevelLight(t, nil)
+	scenes := NewScenes()
+	scenes.AddSceneHandler(OnOffClusterID, l.onOff)
+	scenes.AddSceneHandler(LevelControlClusterID, l.level)
+	if err := scenes.Register(l.ep); err != nil {
+		t.Fatal(err)
+	}
+	l.onOff.Set(true)
+	l.level.Set(200)
+	if s := responseStatus(t, l.ep.invoke(t, ScenesManagementClusterID, StoreSceneCommandID, map[uint8]uint64{0: 0, 1: 3})); s != im.StatusSuccess {
+		t.Fatalf("StoreScene: status %#x", uint8(s))
+	}
+	l.level.Set(50)
+	if r := l.ep.invoke(t, ScenesManagementClusterID, RecallSceneCommandID, map[uint8]uint64{0: 0, 1: 3, 2: 300}); r.Status != im.StatusSuccess {
+		t.Fatalf("RecallScene: status %#x", uint8(r.Status))
+	}
+	l.waitLevel(t, 200)
+	if valid, _ := sceneInfo(t, l.ep)[3].Bool(); !valid {
+		t.Fatal("the scene recalled over a transition is not valid")
+	}
+	l.level.Set(100)
+	if valid, _ := sceneInfo(t, l.ep)[3].Bool(); valid {
+		t.Fatal("the scene stayed valid after the level changed")
 	}
 }

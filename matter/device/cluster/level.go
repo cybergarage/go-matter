@@ -90,7 +90,10 @@ const reportInterval = time.Second
 // CurrentLevel as it is: the dimming to off and the level restored on On
 // are the hardware's.
 type LevelControl struct {
-	mutex      sync.Mutex
+	mutex sync.Mutex
+	// commit orders a transition's start after the end of the one it
+	// replaces, so the end of a replaced one changes nothing.
+	commit     sync.Mutex
 	cluster    *device.Cluster
 	onOff      *OnOff
 	level      uint8
@@ -147,6 +150,7 @@ func WithLevelOnOff(onOff *OnOff) LevelControlOption {
 func NewLevelControl(opts ...LevelControlOption) *LevelControl {
 	c := &LevelControl{
 		mutex:           sync.Mutex{},
+		commit:          sync.Mutex{},
 		cluster:         nil,
 		onOff:           nil,
 		level:           maxLevel,
@@ -321,7 +325,9 @@ func (c *LevelControl) moveToLevel(req *device.CommandRequest, withOnOff bool) i
 		return im.CommandStatus(im.StatusSuccess)
 	}
 	level, _ := uintField(req, "Level")
-	c.moveTo(uint8(level), c.transitionTime(req), withOnOff) //nolint:gosec // checked against int8u
+	target := c.clamp(uint8(level)) //nolint:gosec // checked against int8u
+	// To a level above the lowest, the light turns on (1.6.4.1.1).
+	c.moveTo(transition{target: target, duration: c.transitionTime(req), on: withOnOff && target > c.minLevel, off: withOnOff, recall: false})
 	return im.CommandStatus(im.StatusSuccess)
 }
 
@@ -348,7 +354,8 @@ func (c *LevelControl) move(req *device.CommandRequest, withOnOff bool) im.Comma
 		distance := int(target) - int(c.Level())
 		d = time.Duration(abs(distance)) * time.Second / time.Duration(rate)
 	}
-	c.moveTo(target, d, withOnOff)
+	up := mode != moveModeDown
+	c.moveTo(transition{target: target, duration: d, on: withOnOff && up, off: withOnOff, recall: false})
 	return im.CommandStatus(im.StatusSuccess)
 }
 
@@ -360,13 +367,14 @@ func (c *LevelControl) step(req *device.CommandRequest, withOnOff bool) im.Comma
 	mode, _ := uintField(req, "StepMode")
 	size, _ := uintField(req, "StepSize")
 	level := int(c.Level())
-	if mode == stepModeDown {
-		level -= int(size)
-	} else {
+	up := mode != stepModeDown
+	if up {
 		level += int(size)
+	} else {
+		level -= int(size)
 	}
 	target := uint8(min(max(level, int(c.minLevel)), int(c.maxLevel))) //nolint:gosec // between 1 and 254
-	c.moveTo(target, c.transitionTime(req), withOnOff)
+	c.moveTo(transition{target: target, duration: c.transitionTime(req), on: withOnOff && up, off: withOnOff, recall: false})
 	return im.CommandStatus(im.StatusSuccess)
 }
 
@@ -401,78 +409,96 @@ func (c *LevelControl) Set(level uint8) {
 
 // MoveTo moves CurrentLevel to level over d, as MoveToLevel does.
 func (c *LevelControl) MoveTo(level uint8, d time.Duration) {
-	c.moveTo(level, d, false)
+	c.moveTo(transition{target: level, duration: d})
 }
 
 // Stop stops a transition where it is.
 func (c *LevelControl) Stop() {
+	c.commit.Lock()
+	defer c.commit.Unlock()
 	c.mutex.Lock()
 	c.generation++
 	running := c.remaining != 0
 	c.remaining = 0
 	c.mutex.Unlock()
 	if running {
-		c.finish(false)
+		c.store()
 	}
 }
 
-// moveTo moves to a level over d. A command with On/Off turns the light on
-// before it moves up from MinLevel, and off when it reaches MinLevel
-// (1.6.4.1.1).
-func (c *LevelControl) moveTo(level uint8, d time.Duration, withOnOff bool) {
-	target := c.clamp(level)
-	if withOnOff && target > c.minLevel {
+// transition is a move of CurrentLevel.
+type transition struct {
+	target   uint8
+	duration time.Duration
+	// on turns the light on before the move, and off turns it off when
+	// the move ends at the lowest level: a command with On/Off (1.6.4.1.1).
+	on, off bool
+	// recall is a scene's recall, which leaves the scene valid.
+	recall bool
+}
+
+// remainingTime returns RemainingTime for d, in tenths of a second.
+func remainingTime(d time.Duration) uint16 {
+	return uint16(min((d+transitionTick-1)/transitionTick, 0xFFFE)) //nolint:gosec // bounded
+}
+
+// moveTo starts a transition, which replaces the one running.
+func (c *LevelControl) moveTo(t transition) {
+	t.target = c.clamp(t.target)
+	c.commit.Lock()
+	if t.on {
 		c.setOnOff(true)
 	}
 	c.mutex.Lock()
 	c.generation++
 	generation := c.generation
 	start := c.level
-	c.mutex.Unlock()
-	if d < transitionTick || start == target {
-		c.mutex.Lock()
+	immediate := t.duration < transitionTick || start == t.target
+	if immediate {
 		c.remaining = 0
-		c.mutex.Unlock()
-		c.step1(generation, target)
-		c.end(generation, withOnOff)
+	} else {
+		c.remaining = remainingTime(t.duration)
+		c.reported = time.Time{}
+	}
+	c.mutex.Unlock()
+	c.commit.Unlock()
+	if immediate {
+		c.stepTo(generation, t.target, t.recall)
+		c.end(generation, t)
 		return
 	}
-	c.mutex.Lock()
-	c.remaining = uint16(min(d/transitionTick, 0xFFFE)) //nolint:gosec // bounded
-	c.reported = time.Time{}
-	c.mutex.Unlock()
 	c.report(true)
-	go c.run(generation, start, target, d, withOnOff)
+	go c.run(generation, start, t)
 }
 
 // run steps a transition every tick until it ends or another replaces
 // it.
-func (c *LevelControl) run(generation uint64, start, target uint8, d time.Duration, withOnOff bool) {
+func (c *LevelControl) run(generation uint64, start uint8, t transition) {
 	began := time.Now()
 	ticker := time.NewTicker(transitionTick)
 	defer ticker.Stop()
 	for range ticker.C {
-		elapsed := min(time.Since(began), d)
-		level := int(start) + (int(target)-int(start))*int(elapsed)/int(d)
+		elapsed := min(time.Since(began), t.duration)
+		level := int(start) + (int(t.target)-int(start))*int(elapsed)/int(t.duration)
 		c.mutex.Lock()
 		if c.generation != generation {
 			c.mutex.Unlock()
 			return
 		}
-		c.remaining = uint16((d - elapsed + transitionTick - 1) / transitionTick) //nolint:gosec // bounded by d
+		c.remaining = remainingTime(t.duration - elapsed)
 		c.mutex.Unlock()
-		c.step1(generation, uint8(level)) //nolint:gosec // between start and target
-		if elapsed == d {
-			c.end(generation, withOnOff)
+		c.stepTo(generation, uint8(level), t.recall) //nolint:gosec // between start and target
+		if elapsed == t.duration {
+			c.end(generation, t)
 			return
 		}
 		c.report(false)
 	}
 }
 
-// step1 sets the level of a transition still running, and tells the
+// stepTo sets the level of a transition still running, and tells the
 // application.
-func (c *LevelControl) step1(generation uint64, level uint8) {
+func (c *LevelControl) stepTo(generation uint64, level uint8, recall bool) {
 	c.mutex.Lock()
 	if c.generation != generation || c.level == level {
 		c.mutex.Unlock()
@@ -485,40 +511,45 @@ func (c *LevelControl) step1(generation uint64, level uint8) {
 	if handler != nil {
 		handler(level)
 	}
-	if invalidate != nil {
+	if invalidate != nil && !recall {
 		invalidate()
 	}
 }
 
-// end ends a transition: it stores and reports the level, and turns the
-// light off for a command with On/Off which reached MinLevel.
-func (c *LevelControl) end(generation uint64, withOnOff bool) {
+// end ends a transition unless another replaced it: it stores and reports
+// the level, and turns the light off for a command with On/Off which
+// reached the lowest level. A transition started meanwhile waits for it.
+func (c *LevelControl) end(generation uint64, t transition) {
+	c.commit.Lock()
+	defer c.commit.Unlock()
 	c.mutex.Lock()
 	if c.generation != generation {
 		c.mutex.Unlock()
 		return
 	}
 	c.remaining = 0
-	off := withOnOff && c.level == c.minLevel
+	off := t.off && c.level == c.minLevel
 	c.mutex.Unlock()
-	c.finish(off)
+	c.store()
+	if off {
+		c.setOnOff(false)
+	}
 }
 
-func (c *LevelControl) finish(off bool) {
+// store stores and reports CurrentLevel, and reports RemainingTime.
+func (c *LevelControl) store() {
 	c.mutex.Lock()
 	dc := c.cluster
 	level := c.level
 	c.mutex.Unlock()
-	if dc != nil {
-		// Set stores it, and reports it as the computed value is.
-		if err := dc.Set("CurrentLevel", level); err != nil {
-			log.Warnf("cluster: Level Control CurrentLevel: %v", err)
-		}
-		_ = dc.Changed("RemainingTime")
+	if dc == nil {
+		return
 	}
-	if off {
-		c.setOnOff(false)
+	// Set stores it, and reports it as the computed value is.
+	if err := dc.Set("CurrentLevel", level); err != nil {
+		log.Warnf("cluster: Level Control CurrentLevel: %v", err)
 	}
+	_ = dc.Changed("RemainingTime")
 }
 
 // report reports CurrentLevel while it changes, at most once every
@@ -567,7 +598,7 @@ func (c *LevelControl) onOffChanged(on bool) {
 	if !ok {
 		tenths = c.attribute("OnOffTransitionTime")
 	}
-	c.moveTo(uint8(level), time.Duration(tenths)*transitionTick, false) //nolint:gosec // checked against int8u
+	c.moveTo(transition{target: uint8(level), duration: time.Duration(tenths) * transitionTick}) //nolint:gosec // checked against int8u
 }
 
 // SceneValues returns CurrentLevel, which a scene stores.
@@ -577,10 +608,10 @@ func (c *LevelControl) SceneValues() []SceneAttributeValue {
 
 // RecallScene moves CurrentLevel to the level a scene stores over
 // transition.
-func (c *LevelControl) RecallScene(values []SceneAttributeValue, transition time.Duration) {
+func (c *LevelControl) RecallScene(values []SceneAttributeValue, d time.Duration) {
 	for _, v := range values {
 		if v.Attribute == CurrentLevelAttributeID && v.Value <= uint64(maxLevel) {
-			c.MoveTo(uint8(v.Value), transition)
+			c.moveTo(transition{target: uint8(v.Value), duration: d, recall: true})
 		}
 	}
 }
