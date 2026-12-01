@@ -67,6 +67,8 @@ type OnOff struct {
 	offGeneration   uint64
 	invalidateScene func()
 	onChange        func(on bool)
+	// listeners are the clusters coupled to OnOff, such as Level Control.
+	listeners []func(on bool)
 }
 
 // OnOffOption configures an OnOff.
@@ -100,6 +102,7 @@ func NewOnOff(opts ...OnOffOption) *OnOff {
 		offGeneration:   0,
 		invalidateScene: nil,
 		onChange:        nil,
+		listeners:       nil,
 	}
 	for _, opt := range opts {
 		opt(c)
@@ -265,6 +268,7 @@ func (c *OnOff) update(next func(on bool) bool) {
 	}
 	handler := c.onChange
 	invalidateScene := c.invalidateScene
+	listeners := c.listeners
 	c.mutex.Unlock()
 	if !changed {
 		return
@@ -276,6 +280,17 @@ func (c *OnOff) update(next func(on bool) bool) {
 		invalidateScene()
 	}
 	c.setAttribute("OnOff", on)
+	for _, l := range listeners {
+		l(on)
+	}
+}
+
+// addListener calls l, after the application's handler, whenever OnOff
+// changes.
+func (c *OnOff) addListener(l func(on bool)) {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	c.listeners = append(c.listeners, l)
 }
 
 func unsignedField(req *im.CommandRequest, tag uint8) (uint64, bool) {
