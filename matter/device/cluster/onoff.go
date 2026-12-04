@@ -75,10 +75,12 @@ type OnOff struct {
 	reported        [2]uint16
 	invalidateScene func()
 	onChange        func(on bool)
-	// publish orders the publications of OnOff.
-	publish sync.Mutex
+	// changes are the changes of OnOff still to tell, in their order;
+	// telling is set while an update tells them.
+	changes []onOffChange
+	telling bool
 	// listeners are the clusters coupled to OnOff, such as Level Control.
-	listeners []func(on bool)
+	listeners []onOffListener
 }
 
 // OnOffOption configures an OnOff.
@@ -115,7 +117,8 @@ func NewOnOff(opts ...OnOffOption) *OnOff {
 		reported:        [2]uint16{},
 		invalidateScene: nil,
 		onChange:        nil,
-		publish:         sync.Mutex{},
+		changes:         nil,
+		telling:         false,
 		listeners:       nil,
 	}
 	for _, opt := range opts {
@@ -359,7 +362,13 @@ func (c *OnOff) On() bool {
 // wall switch. Off ends a timed on, leaving OffWaitTime to count down;
 // On, when not timed, ends the wait (1.5.7.1, 1.5.7.2).
 func (c *OnOff) Set(on bool) {
-	c.update(func(bool) bool { return c.switchLocked(on) })
+	c.setFrom(nil, on)
+}
+
+// setFrom is Set by a coupled cluster, origin, which its listener then
+// knows as the origin of the change.
+func (c *OnOff) setFrom(origin any, on bool) {
+	c.updateFrom(origin, func(bool) bool { return c.switchLocked(on) })
 	c.reportTimes(true)
 }
 
@@ -383,47 +392,78 @@ func (c *OnOff) switchLocked(on bool) bool {
 }
 
 // update sets OnOff to next of its value, which next computes, with the
-// timer's attributes, under the lock; then it tells the application and
-// the subscriptions if OnOff changed.
+// timer's attributes, under the lock; then it tells the application, the
+// scenes, the subscriptions and the coupled clusters if OnOff changed.
+//
+// The changes are told one at a time in the order they were made, so the
+// hardware and the served attribute end as OnOff is even when updates run
+// at once: an update made while another tells queues its change for that
+// one to tell after, and returns. No lock is held while telling, so a
+// handler may call Set; its change is told once the handler returns.
 func (c *OnOff) update(next func(on bool) bool) {
+	c.updateFrom(nil, next)
+}
+
+// onOffChange is a change of OnOff to tell, and the coupled cluster which
+// made it, if one did.
+type onOffChange struct {
+	on     bool
+	origin any
+}
+
+// onOffListener is told the changes of OnOff, and their origin.
+type onOffListener func(on bool, origin any)
+
+func (c *OnOff) updateFrom(origin any, next func(on bool) bool) {
 	c.mutex.Lock()
 	on := next(c.on)
 	changed := c.on != on
 	c.on = on
-	handler := c.onChange
-	invalidateScene := c.invalidateScene
-	listeners := c.listeners
-	c.mutex.Unlock()
-	if !changed {
+	if changed {
+		c.changes = append(c.changes, onOffChange{on: on, origin: origin})
+	}
+	if !changed || c.telling {
+		c.mutex.Unlock()
 		return
 	}
+	c.telling = true
+	for len(c.changes) != 0 {
+		change := c.changes[0]
+		c.changes = c.changes[1:]
+		handler := c.onChange
+		invalidateScene := c.invalidateScene
+		listeners := c.listeners
+		c.mutex.Unlock()
+		c.tell(change, handler, invalidateScene, listeners)
+		c.mutex.Lock()
+	}
+	c.telling = false
+	c.mutex.Unlock()
+}
+
+// tell tells a change of OnOff.
+func (c *OnOff) tell(change onOffChange, handler func(bool), invalidateScene func(), listeners []onOffListener) {
+	on := change.on
 	if handler != nil {
 		handler(on)
 	}
 	if invalidateScene != nil {
 		invalidateScene()
 	}
-	// The attribute takes the value OnOff has now, not the one of this
-	// update: an update made meanwhile may have published its value
-	// already, and the last to publish must leave the latest. The lock is
-	// over the publication only; over the handler, it would block a
-	// handler which calls Set.
-	c.publish.Lock()
-	c.setAttribute("OnOff", c.On())
-	c.publish.Unlock()
+	c.setAttribute("OnOff", on)
 	// With Lighting, turning on makes the global scene control valid
 	// again (1.5.6.2).
 	if on {
 		c.setAttribute("GlobalSceneControl", true)
 	}
 	for _, l := range listeners {
-		l(on)
+		l(on, change.origin)
 	}
 }
 
 // addListener calls l, after the application's handler, whenever OnOff
 // changes.
-func (c *OnOff) addListener(l func(on bool)) {
+func (c *OnOff) addListener(l onOffListener) {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 	c.listeners = append(c.listeners, l)

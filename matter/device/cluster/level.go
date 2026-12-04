@@ -17,7 +17,6 @@ package cluster
 import (
 	"errors"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/cybergarage/go-logger/log"
@@ -93,18 +92,15 @@ type LevelControl struct {
 	mutex sync.Mutex
 	// commit orders a transition's start after the end of the one it
 	// replaces, so the end of a replaced one changes nothing.
-	commit     sync.Mutex
-	cluster    *device.Cluster
-	onOff      *OnOff
-	level      uint8
-	minLevel   uint8
-	maxLevel   uint8
-	remaining  uint16
-	generation uint64
-	reported   time.Time
-	// driving is set while the cluster itself turns the On/Off cluster on
-	// or off, which then does not move to OnLevel.
-	driving         atomic.Bool
+	commit          sync.Mutex
+	cluster         *device.Cluster
+	onOff           *OnOff
+	level           uint8
+	minLevel        uint8
+	maxLevel        uint8
+	remaining       uint16
+	generation      uint64
+	reported        time.Time
 	invalidateScene func()
 	onChange        func(level uint8)
 }
@@ -159,7 +155,6 @@ func NewLevelControl(opts ...LevelControlOption) *LevelControl {
 		remaining:       0,
 		generation:      0,
 		reported:        time.Time{},
-		driving:         atomic.Bool{},
 		invalidateScene: nil,
 		onChange:        nil,
 	}
@@ -578,16 +573,15 @@ func (c *LevelControl) setOnOff(on bool) {
 	if c.onOff == nil {
 		return
 	}
-	c.driving.Store(true)
-	defer c.driving.Store(false)
-	c.onOff.Set(on)
+	// The change is this cluster's: it does not move to OnLevel.
+	c.onOff.setFrom(c, on)
 }
 
 // onOffChanged moves to OnLevel, when set, over OnTransitionTime or
 // OnOffTransitionTime when the light turns on other than by a command of
 // this cluster (1.6.6.11).
-func (c *LevelControl) onOffChanged(on bool) {
-	if !on || c.driving.Load() {
+func (c *LevelControl) onOffChanged(on bool, origin any) {
+	if !on || origin == c {
 		return
 	}
 	level, ok := c.nullableAttribute("OnLevel")
