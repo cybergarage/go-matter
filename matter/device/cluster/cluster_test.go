@@ -592,7 +592,16 @@ func TestOnOffTimedOff(t *testing.T) {
 // at the next tick, an OnTime written to 0 during a timed on, and toggles
 // at once, which invert as many times.
 func TestOnOffTimedOffEdges(t *testing.T) {
-	c := NewOnOff()
+	// The handler drives the hardware: the last value it is told is the
+	// light's. It yields to let toggles interleave.
+	var mutex sync.Mutex
+	var told []bool
+	c := NewOnOff(WithOnOffHandler(func(on bool) {
+		mutex.Lock()
+		told = append(told, on)
+		mutex.Unlock()
+		time.Sleep(time.Millisecond)
+	}))
 	ep := newFakeEndpoint()
 	if err := c.Register(ep); err != nil {
 		t.Fatal(err)
@@ -626,6 +635,42 @@ func TestOnOffTimedOffEdges(t *testing.T) {
 	}
 	if on, _ := ep.read(t, OnOffClusterID, OnOffAttributeID).Bool(); on {
 		t.Fatal("50 toggles at once left the OnOff attribute on")
+	}
+	mutex.Lock()
+	defer mutex.Unlock()
+	// Told in the order of the changes: they alternate, ending off.
+	for i := 1; i < len(told); i++ {
+		if told[i] == told[i-1] {
+			t.Fatalf("the handler was told %v twice in a row: %v", told[i], told)
+		}
+	}
+	if len(told) == 0 || told[len(told)-1] {
+		t.Fatalf("the handler was last told %v, want off", told)
+	}
+}
+
+// TestOnOffHandlerSets has the handler turn the light back off when it
+// turns on, as a hardware fault would: the change it makes is told after,
+// without a deadlock.
+func TestOnOffHandlerSets(t *testing.T) {
+	var c *OnOff
+	var told []bool
+	c = NewOnOff(WithOnOffHandler(func(on bool) {
+		told = append(told, on)
+		if on {
+			c.Set(false)
+		}
+	}))
+	ep := newFakeEndpoint()
+	if err := c.Register(ep); err != nil {
+		t.Fatal(err)
+	}
+	ep.invoke(t, OnOffClusterID, OnCommandID, nil)
+	if on, _ := ep.read(t, OnOffClusterID, OnOffAttributeID).Bool(); c.On() || on {
+		t.Fatalf("on %v, attribute %v; want both off", c.On(), on)
+	}
+	if !slices.Equal(told, []bool{true, false}) {
+		t.Fatalf("the handler was told %v, want [true false]", told)
 	}
 }
 
