@@ -247,3 +247,45 @@ func TestLevelControlScene(t *testing.T) {
 		t.Fatal("the scene stayed valid after the level changed")
 	}
 }
+
+// TestLevelControlOffHandlerTurnsOn has the On/Off handler turn the light
+// back on when a StepWithOnOff turns it off at the lowest level: the On
+// moves to OnLevel, without a deadlock between the two clusters.
+func TestLevelControlOffHandlerTurnsOn(t *testing.T) {
+	var onOff *OnOff
+	once := sync.Once{}
+	onOff = NewOnOff(WithOnOffHandler(func(on bool) {
+		if !on {
+			once.Do(func() { onOff.Set(true) })
+		}
+	}))
+	ep := newFakeEndpoint()
+	if err := onOff.Register(ep); err != nil {
+		t.Fatal(err)
+	}
+	level := NewLevelControl(WithLevelOnOff(onOff), WithInitialLevel(100))
+	if err := level.Register(ep); err != nil {
+		t.Fatal(err)
+	}
+	if s := ep.write(t, LevelControlClusterID, OnLevelAttributeID, func(enc tlv.Encoder, tag tlv.Tag) { enc.PutUnsigned1(tag, 30) }); s != im.StatusSuccess {
+		t.Fatalf("write OnLevel: status %#x", uint8(s))
+	}
+	onOff.Set(true)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ep.invokeLevel(t, StepWithOnOffCommandID, map[uint8]any{0: 1, 1: 250, 2: 0, 3: 0, 4: 0})
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("StepWithOnOff down to the lowest level did not return")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for level.Level() != 30 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !onOff.On() || level.Level() != 30 {
+		t.Fatalf("on %v, level %d; want on at OnLevel 30", onOff.On(), level.Level())
+	}
+}

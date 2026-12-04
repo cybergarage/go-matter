@@ -441,9 +441,6 @@ func remainingTime(d time.Duration) uint16 {
 func (c *LevelControl) moveTo(t transition) {
 	t.target = c.clamp(t.target)
 	c.commit.Lock()
-	if t.on {
-		c.setOnOff(true)
-	}
 	c.mutex.Lock()
 	c.generation++
 	generation := c.generation
@@ -457,6 +454,11 @@ func (c *LevelControl) moveTo(t transition) {
 	}
 	c.mutex.Unlock()
 	c.commit.Unlock()
+	// Outside the commit lock, which the On/Off cluster's telling may
+	// need, but only while this transition is the current one.
+	if t.on {
+		c.setOnOff(true, generation)
+	}
 	if immediate {
 		c.stepTo(generation, t.target, t.recall)
 		c.end(generation, t)
@@ -516,18 +518,21 @@ func (c *LevelControl) stepTo(generation uint64, level uint8, recall bool) {
 // reached the lowest level. A transition started meanwhile waits for it.
 func (c *LevelControl) end(generation uint64, t transition) {
 	c.commit.Lock()
-	defer c.commit.Unlock()
 	c.mutex.Lock()
 	if c.generation != generation {
 		c.mutex.Unlock()
+		c.commit.Unlock()
 		return
 	}
 	c.remaining = 0
 	off := t.off && c.level == c.minLevel
 	c.mutex.Unlock()
 	c.store()
+	c.commit.Unlock()
+	// Outside the commit lock, as moveTo turns it on; a transition started
+	// meanwhile keeps the light as it set it.
 	if off {
-		c.setOnOff(false)
+		c.setOnOff(false, generation)
 	}
 }
 
@@ -568,13 +573,19 @@ func (c *LevelControl) report(start bool) {
 	}
 }
 
-// setOnOff turns the light on or off for a command with On/Off.
-func (c *LevelControl) setOnOff(on bool) {
+// setOnOff turns the light on or off for a command with On/Off, if the
+// transition of generation is still the current one when the On/Off
+// cluster changes.
+func (c *LevelControl) setOnOff(on bool, generation uint64) {
 	if c.onOff == nil {
 		return
 	}
 	// The change is this cluster's: it does not move to OnLevel.
-	c.onOff.setFrom(c, on)
+	c.onOff.setFrom(c, on, func() bool {
+		c.mutex.Lock()
+		defer c.mutex.Unlock()
+		return c.generation == generation
+	})
 }
 
 // onOffChanged moves to OnLevel, when set, over OnTransitionTime or
