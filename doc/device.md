@@ -5,8 +5,10 @@ go-matter is growing a device role alongside the commissioner. The
 another commissioner, such as chip-tool: it advertises itself over mDNS,
 answers PASE and CASE, attests, joins the fabric and serves the
 Interaction Model. [`matter/device/cluster`](../matter/device/cluster)
-serves the clusters of an On/Off Light, which
-[examples/onofflight](../examples/onofflight) puts together.
+serves the clusters of lights, which
+[examples/onofflight](../examples/onofflight) (an On/Off Light) and
+[examples/light](../examples/light) (a Dimmable Light, a Color Temperature
+Light or an Extended Color Light, by `-type`) put together.
 
 The device role is experimental until v1.1.0, which is planned to make it
 work with Google Home and Amazon Alexa and to fix its API.
