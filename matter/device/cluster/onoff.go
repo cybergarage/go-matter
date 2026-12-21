@@ -15,8 +15,12 @@
 package cluster
 
 import (
+	"bytes"
 	"errors"
+	"runtime"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cybergarage/go-logger/log"
@@ -75,10 +79,16 @@ type OnOff struct {
 	reported        [2]uint16
 	invalidateScene func()
 	onChange        func(on bool)
-	// publish orders the publications of OnOff.
-	publish sync.Mutex
+	// told is OnOff as last told, and origin the coupled cluster which
+	// made its last change, if one did. tellMutex orders the telling;
+	// teller is the goroutine telling, whose own updates, from a handler,
+	// are told after the handler returns.
+	told      bool
+	origin    any
+	tellMutex sync.Mutex
+	teller    atomic.Int64
 	// listeners are the clusters coupled to OnOff, such as Level Control.
-	listeners []func(on bool)
+	listeners []onOffListener
 }
 
 // OnOffOption configures an OnOff.
@@ -115,12 +125,16 @@ func NewOnOff(opts ...OnOffOption) *OnOff {
 		reported:        [2]uint16{},
 		invalidateScene: nil,
 		onChange:        nil,
-		publish:         sync.Mutex{},
+		told:            false,
+		origin:          nil,
+		tellMutex:       sync.Mutex{},
+		teller:          atomic.Int64{},
 		listeners:       nil,
 	}
 	for _, opt := range opts {
 		opt(c)
 	}
+	c.told = c.on
 	return c
 }
 
@@ -144,6 +158,7 @@ func (c *OnOff) Register(ep Endpoint) error {
 	on := startUpOnOff(dc)
 	c.mutex.Lock()
 	c.on = on
+	c.told = on
 	c.mutex.Unlock()
 	for name, v := range map[string]any{"OnOff": on, "GlobalSceneControl": true} {
 		if err := dc.Set(name, v); err != nil {
@@ -359,7 +374,19 @@ func (c *OnOff) On() bool {
 // wall switch. Off ends a timed on, leaving OffWaitTime to count down;
 // On, when not timed, ends the wait (1.5.7.1, 1.5.7.2).
 func (c *OnOff) Set(on bool) {
-	c.update(func(bool) bool { return c.switchLocked(on) })
+	c.setFrom(nil, on, nil)
+}
+
+// setFrom is Set by a coupled cluster, origin, which its listener then
+// knows as the origin of the change, when still, if given, holds then,
+// under the lock.
+func (c *OnOff) setFrom(origin any, on bool, still func() bool) {
+	c.updateFrom(origin, func(current bool) bool {
+		if still != nil && !still() {
+			return current
+		}
+		return c.switchLocked(on)
+	})
 	c.reportTimes(true)
 }
 
@@ -383,47 +410,100 @@ func (c *OnOff) switchLocked(on bool) bool {
 }
 
 // update sets OnOff to next of its value, which next computes, with the
-// timer's attributes, under the lock; then it tells the application and
-// the subscriptions if OnOff changed.
+// timer's attributes, under the lock; then it tells the application, the
+// scenes, the subscriptions and the coupled clusters if OnOff changed.
+//
+// Telling is serialized: one update tells at a time, the value OnOff has
+// then, so the hardware and the served attribute follow OnOff in its
+// order and end as it is even when updates run at once; an update whose
+// value another already told returns. An update returns once its change
+// is told, as a scene's recall needs, except when a handler of the
+// telling makes it: that update returns at once, and the telling goes on
+// with it after the handler, so a handler may call Set.
 func (c *OnOff) update(next func(on bool) bool) {
+	c.updateFrom(nil, next)
+}
+
+// onOffListener is told the changes of OnOff, and the coupled cluster
+// which made the change, if one did.
+type onOffListener func(on bool, origin any)
+
+func (c *OnOff) updateFrom(origin any, next func(on bool) bool) {
 	c.mutex.Lock()
 	on := next(c.on)
 	changed := c.on != on
 	c.on = on
-	handler := c.onChange
-	invalidateScene := c.invalidateScene
-	listeners := c.listeners
+	if changed {
+		c.origin = origin
+	}
 	c.mutex.Unlock()
 	if !changed {
 		return
 	}
+	id := goroutineID()
+	if c.teller.Load() == id {
+		return
+	}
+	c.tellMutex.Lock()
+	defer c.tellMutex.Unlock()
+	c.teller.Store(id)
+	defer c.teller.Store(0)
+	for {
+		c.mutex.Lock()
+		on, origin := c.on, c.origin
+		if on == c.told {
+			c.mutex.Unlock()
+			return
+		}
+		c.told = on
+		handler := c.onChange
+		invalidateScene := c.invalidateScene
+		listeners := c.listeners
+		c.mutex.Unlock()
+		c.tell(on, origin, handler, invalidateScene, listeners)
+	}
+}
+
+// goroutineID returns the ID of the calling goroutine, which tells an
+// update made by a handler of the telling from one made at the same
+// time elsewhere.
+func goroutineID() int64 {
+	var buf [64]byte
+	n := runtime.Stack(buf[:], false)
+	// "goroutine 123 [running]:..."
+	fields := bytes.Fields(buf[:n])
+	if len(fields) < 2 {
+		return -1
+	}
+	id, err := strconv.ParseInt(string(fields[1]), 10, 64)
+	if err != nil {
+		return -1
+	}
+	return id
+}
+
+// tell tells a change of OnOff.
+func (c *OnOff) tell(on bool, origin any, handler func(bool), invalidateScene func(), listeners []onOffListener) {
 	if handler != nil {
 		handler(on)
 	}
 	if invalidateScene != nil {
 		invalidateScene()
 	}
-	// The attribute takes the value OnOff has now, not the one of this
-	// update: an update made meanwhile may have published its value
-	// already, and the last to publish must leave the latest. The lock is
-	// over the publication only; over the handler, it would block a
-	// handler which calls Set.
-	c.publish.Lock()
-	c.setAttribute("OnOff", c.On())
-	c.publish.Unlock()
+	c.setAttribute("OnOff", on)
 	// With Lighting, turning on makes the global scene control valid
 	// again (1.5.6.2).
 	if on {
 		c.setAttribute("GlobalSceneControl", true)
 	}
 	for _, l := range listeners {
-		l(on)
+		l(on, origin)
 	}
 }
 
 // addListener calls l, after the application's handler, whenever OnOff
 // changes.
-func (c *OnOff) addListener(l func(on bool)) {
+func (c *OnOff) addListener(l onOffListener) {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 	c.listeners = append(c.listeners, l)
