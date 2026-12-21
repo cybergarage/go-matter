@@ -109,6 +109,7 @@ func TestLevelControl(t *testing.T) {
 		want      uint64
 	}{
 		{CurrentLevelAttributeID, 100},
+		{MinLevelAttributeID, 1},
 		{MaxLevelAttributeID, 254},
 		{RemainingTimeAttributeID, 0},
 	} {
@@ -209,6 +210,9 @@ func TestLevelControlStartUp(t *testing.T) {
 	}
 	if l = newLevelLight(t, attributes, WithLevelRange(10, 200)); l.level.Level() != 10 {
 		t.Fatalf("StartUpCurrentLevel 0 restarts at %d, want MinLevel 10", l.level.Level())
+	}
+	if v := unsignedOf(l.ep.read(t, LevelControlClusterID, MinLevelAttributeID)); v != 10 {
+		t.Fatalf("MinLevel = %d, want 10", v)
 	}
 	if values := l.level.SceneValues(); len(values) != 1 || values[0].Value != 10 {
 		t.Fatalf("scene values %v", values)

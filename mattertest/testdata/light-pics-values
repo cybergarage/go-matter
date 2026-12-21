@@ -23,14 +23,15 @@ OO.S.C40.Rsp=1
 OO.S.C41.Rsp=1
 OO.S.C42.Rsp=1
 
-# Level Control with OnOff and Lighting; MinLevel is not allowed with
-# Lighting in the SDK 1.6.1's data model
+# Level Control with OnOff and Lighting, and MinLevel, which the SDK
+# 1.6.1's XML disallows with Lighting but its lighting-app serves
 LVL.S=1
 LVL.S.F00=1
 LVL.S.F01=1
 LVL.S.F02=0
 LVL.S.A0000=1
 LVL.S.A0001=1
+LVL.S.A0002=1
 LVL.S.A0003=1
 LVL.S.A000f=1
 LVL.S.A0010=1

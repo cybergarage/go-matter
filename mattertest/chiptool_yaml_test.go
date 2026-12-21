@@ -47,19 +47,19 @@ const (
 
 // certificationTests are the certification tests of the clusters of an
 // Extended Color Light which the device passes. Left out: the tests whose
-// steps are all manual, Test_TC_S_2_2, which reboots the device, and
-// Test_TC_LVL_2_1, Test_TC_LVL_4_1 and
-// Test_TC_LVL_9_1, which read MinLevel, which the SDK 1.6.1's data model
-// does not allow with the Lighting feature.
+// steps are all manual, and Test_TC_S_2_2, which reboots the device.
 var certificationTests = []string{
 	"Test_TC_OO_2_1",
 	"Test_TC_OO_2_2",
 	"Test_TC_OO_2_3",
 	"Test_TC_OO_2_7",
+	"Test_TC_LVL_2_1",
 	"Test_TC_LVL_2_2",
 	"Test_TC_LVL_3_1",
+	"Test_TC_LVL_4_1",
 	"Test_TC_LVL_5_1",
 	"Test_TC_LVL_6_1",
+	"Test_TC_LVL_9_1",
 	"Test_TC_CC_3_1",
 	"Test_TC_CC_3_2",
 	"Test_TC_CC_3_3",

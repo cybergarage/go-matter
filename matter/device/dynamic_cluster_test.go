@@ -17,6 +17,7 @@ package device
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cybergarage/go-matter/matter/datamodel"
@@ -394,4 +395,37 @@ func mustCatalog(t *testing.T, ep *Endpoint) *datamodel.Catalog {
 		t.Fatal(err)
 	}
 	return c
+}
+
+// TestWithAllowed serves an attribute the conformance disallows with the
+// cluster's features, which Problems does not report.
+func TestWithAllowed(t *testing.T) {
+	dev, ep, _ := dynamicEndpoint(t)
+	strict, err := ep.AddCluster("Level Control", WithFeatures("OnOff", "Lighting"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := strict.Set("MinLevel", 1); !errors.Is(err, ErrNotAllowed) {
+		t.Fatalf("MinLevel with Lighting: %v, want ErrNotAllowed", err)
+	}
+	ep2, err := dev.AddEndpoint(2, dimmableLight)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := ep2.AddCluster("Level Control", WithFeatures("OnOff", "Lighting"), WithAllowed("minlevel"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Set("MinLevel", 1); err != nil {
+		t.Fatalf("MinLevel allowed: %v", err)
+	}
+	problems, err := c.Problems()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range problems {
+		if strings.EqualFold(p.Name, "MinLevel") {
+			t.Errorf("Problems reports the allowed MinLevel: %v", p)
+		}
+	}
 }

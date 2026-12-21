@@ -81,6 +81,7 @@ type clusterOptions struct {
 	features    []string
 	featureMap  uint32
 	provisional bool
+	allowed     []string
 }
 
 // WithFeatureMap gives the features of a cluster as its FeatureMap
@@ -106,6 +107,18 @@ func WithFeatures(features ...string) ClusterOption {
 func WithProvisional() ClusterOption {
 	return func(o *clusterOptions) {
 		o.provisional = true
+	}
+}
+
+// WithAllowed serves elements of a cluster, by name, although its
+// conformance disallows them with the cluster's features, and Problems
+// does not report them. It is for where the data model is stricter than
+// the devices and the certification tests: the SDK 1.6.1's XML disallows
+// Level Control's MinLevel with the Lighting feature, which the SDK's
+// lighting-app serves and TC-LVL-2.1, 4.1 and 9.1 read.
+func WithAllowed(names ...string) ClusterOption {
+	return func(o *clusterOptions) {
+		o.allowed = append(o.allowed, names...)
 	}
 }
 
@@ -145,6 +158,8 @@ type Cluster struct {
 	catalog     *datamodel.Catalog
 	featureMap  uint32
 	provisional bool
+	// allowed are the elements WithAllowed names, in lower case.
+	allowed map[string]bool
 
 	mu         sync.Mutex
 	values     map[im.AttributeID]any
@@ -304,6 +319,7 @@ func newCluster(host ClusterHost, catalog *datamodel.Catalog, def datamodel.Clus
 		catalog:     catalog,
 		featureMap:  featureMap,
 		provisional: o.provisional,
+		allowed:     map[string]bool{},
 		mu:          sync.Mutex{},
 		values:      map[im.AttributeID]any{},
 		fields:      map[im.AttributeID]command.Field{},
@@ -313,6 +329,9 @@ func newCluster(host ClusterHost, catalog *datamodel.Catalog, def datamodel.Clus
 		computed:    map[im.AttributeID]func() any{},
 
 		fabricRemoval: false,
+	}
+	for _, name := range o.allowed {
+		c.allowed[strings.ToLower(name)] = true
 	}
 	if err := c.declareEvents(); err != nil {
 		return nil, err
@@ -444,6 +463,7 @@ func (c *Cluster) allow(kind, name string, def datamodel.Element) error {
 	}
 	provisional := r.Kind == conformance.Provisional || def.Property("apiMaturity") == provisionalMaturity
 	switch {
+	case r.Kind == conformance.Disallowed && c.allowed[strings.ToLower(name)]:
 	case r.Kind == conformance.Disallowed:
 		return fmt.Errorf("%w: %s %s %s", ErrNotAllowed, c.def.Name, kind, name)
 	case provisional && !c.provisional:
@@ -814,7 +834,17 @@ func (c *Cluster) Problems() ([]conformance.Problem, error) {
 			in.Events[e.ID] = true
 		}
 	}
-	return conformance.Check(c.def, in)
+	problems, err := conformance.Check(c.def, in)
+	if err != nil || len(c.allowed) == 0 {
+		return problems, err
+	}
+	kept := problems[:0]
+	for _, p := range problems {
+		if !c.allowed[strings.ToLower(p.Name)] {
+			kept = append(kept, p)
+		}
+	}
+	return kept, nil
 }
 
 // SetPersistent makes an attribute nonvolatile, by name, such as

@@ -124,9 +124,9 @@ func WithInitialLevel(level uint8) LevelControlOption {
 	}
 }
 
-// WithLevelRange sets the lowest and the highest levels the hardware
-// supports, between 1 and 254, which the commands reach: MaxLevel tells the
-// highest.
+// WithLevelRange sets MinLevel and MaxLevel, the lowest and the highest
+// levels the hardware supports, between 1 and 254, which the commands
+// reach.
 func WithLevelRange(lowest, highest uint8) LevelControlOption {
 	return func(c *LevelControl) {
 		c.minLevel = min(max(lowest, lightingMinLevel), maxLevel)
@@ -168,7 +168,9 @@ func NewLevelControl(opts ...LevelControlOption) *LevelControl {
 // Register serves the cluster on ep. CurrentLevel then has the value it
 // starts with, which Level tells; the handler is not called for it.
 func (c *LevelControl) Register(ep Endpoint) error {
-	dc, err := ep.AddCluster("Level Control", device.WithFeatures("OnOff", "Lighting"))
+	// MinLevel too, which the SDK 1.6.1's XML disallows with Lighting but
+	// its lighting-app serves and the certification tests read.
+	dc, err := ep.AddCluster("Level Control", device.WithFeatures("OnOff", "Lighting"), device.WithAllowed("MinLevel"))
 	if err != nil {
 		return err
 	}
@@ -186,13 +188,12 @@ func (c *LevelControl) Register(ep Endpoint) error {
 	c.mutex.Lock()
 	c.level = level
 	c.mutex.Unlock()
-	// The catalog (SDK 1.6.1) allows MinLevel only without Lighting: the
-	// lowest level is told by the levels the commands reach.
 	for _, v := range []struct {
 		name  string
 		value any
 	}{
 		{"CurrentLevel", level},
+		{"MinLevel", c.minLevel},
 		{"MaxLevel", c.maxLevel},
 		{"Options", 0},
 		{"OnOffTransitionTime", 0},
