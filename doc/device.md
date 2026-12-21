@@ -9,6 +9,11 @@ serves the clusters of lights, which
 [examples/onofflight](../examples/onofflight) (an On/Off Light) and
 [examples/light](../examples/light) (a Dimmable Light, a Color Temperature
 Light or an Extended Color Light, by `-type`) put together.
+[examples/sensehat](../examples/sensehat) makes a Raspberry Pi with a
+Sense HAT a node of several devices: its LED matrix an Extended Color
+Light, its HTS221, LPS25H and color sensor a Temperature, a Humidity, a
+Pressure and a Light Sensor, and its joystick five Generic Switches. It
+simulates the HAT where there is none.
 
 The device role is experimental until v1.1.0, which is planned to make it
 work with Google Home and Amazon Alexa and to fix its API.
