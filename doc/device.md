@@ -44,13 +44,12 @@ Not implemented yet:
 a commissioning window, On/Off commands, subscriptions, scenes and groups,
 when chip-tool is installed (see [chip-tool](chip-tool.md) to build it).
 With the Matter SDK's YAML runner (`MATTER_YAML_RUNNER`, chiptool.py of an
-SDK checkout of chip-tool's version), it also runs 30 certification tests
+SDK checkout of chip-tool's version), it also runs 33 certification tests
 of the SDK against an Extended Color Light (On/Off, Level Control, Color
 Control, Identify, Groups, Scenes Management), with the PICS of
 `mattertest/testdata/light-pics-values`, each on a new device; CI does.
-Left out are the tests whose steps are all manual, one which reboots the
-device, and three which read MinLevel, which the SDK 1.6.1's data model
-does not allow with Lighting. A
+Left out are the tests whose steps are all manual and one which reboots
+the device. A
 device has not been added to Google Home or Amazon Alexa yet.
 
 **Uncertified.** A device built with this package attests with the test
@@ -137,7 +136,7 @@ number, err := sw.Emit("InitialPress", device.Fields{"NewPosition": 1})
   `HandleAnyCommand` takes every command the features allow, for a bridge.
 - The features decide what is allowed (Matter Core 7.3): `MinLevel` of a
   Level Control with Lighting, or `SwitchLatched` of a momentary switch,
-  are refused with `ErrNotAllowed`; provisional clusters, features and
+  are refused with `ErrNotAllowed`, unless `WithAllowed` names them; provisional clusters, features and
   elements need `WithProvisional`. `Problems` tells how the cluster does
   not conform yet, such as a mandatory attribute without a value.
 - FeatureMap and ClusterRevision come from the catalog; the server computes
@@ -254,8 +253,9 @@ when it is set. Off leaves CurrentLevel as it is: dimming to off, and back
 on to the level, is the hardware's. CurrentLevel and StartUpCurrentLevel
 are kept across restarts. CurrentLevel is reported at most once a second
 while it moves, and at the end (its Q quality); RemainingTime when a
-transition starts and ends. The SDK 1.6.1 allows MinLevel only without
-Lighting, so the lowest level (`WithLevelRange`) is not an attribute. A
+transition starts and ends. MinLevel tells the lowest level
+(`WithLevelRange`, 1 by default), as the SDK's lighting-app does, although
+the SDK 1.6.1's XML disallows it with Lighting (`device.WithAllowed`). A
 scene stores CurrentLevel and recalls it over the scene's transition time.
 
 Color Control (`NewColorControl`) has the ColorTemperature feature, and
