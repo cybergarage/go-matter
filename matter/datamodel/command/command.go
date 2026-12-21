@@ -588,7 +588,14 @@ func setBounds(f *Field, arg datamodel.Element) error {
 			if err != nil || n > f.UMax {
 				return errors.New("unresolved maximum")
 			}
-			f.UMax = n
+			// A maximum of 0 with a minimum of 0 is no range but a
+			// placeholder: the SDK's Illuminance Measurement gives
+			// MeasuredValue max="0", whose range is MinMeasuredValue to
+			// MaxMeasuredValue (Matter Application Cluster 2.2.5.1). The
+			// type's maximum stays.
+			if n != 0 || f.UMin != 0 {
+				f.UMax = n
+			}
 		}
 		if f.UMin > f.UMax {
 			return errors.New("empty range")

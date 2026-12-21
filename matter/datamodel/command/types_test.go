@@ -330,3 +330,19 @@ func TestDecodeSkipsUnknownMembersAndRefusesWrongTypes(t *testing.T) {
 		t.Fatalf("a string GroupID: %v", err)
 	}
 }
+
+// TestIlluminanceMeasuredValueRange takes the SDK's max="0" of
+// Illuminance Measurement's MeasuredValue as no maximum: its values go up
+// to 0xFFFE.
+func TestIlluminanceMeasuredValueRange(t *testing.T) {
+	f, err := AttributeField(catalog(t), 0x0400, 0x0000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.UMin != 0 || f.UMax != 0xFFFF {
+		t.Fatalf("MeasuredValue range %d..%d, want 0..0xFFFF", f.UMin, f.UMax)
+	}
+	if got := roundTrip(t, f, uint64(24776)); got != uint64(24776) {
+		t.Fatalf("MeasuredValue 24776 round-trips as %v", got)
+	}
+}
